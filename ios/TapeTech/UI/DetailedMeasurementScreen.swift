@@ -201,7 +201,9 @@ struct DetailedMeasurementScreen: View {
                             detailRow(
                                 label: "Phone Profile",
                                 value: settings.phonePreset.displayName,
-                                secondaryValue: settings.phonePreset == .custom ? nil : settings.phonePreset.modelSummary
+                                secondaryValue: settings.phonePreset == .custom
+                                    ? "\(settings.customPhoneWidthPx) × \(settings.customPhoneHeightPx) px · \(DisplayCalibrationEngine.formatDiagonalInches(settings.customPhoneDiagonalInches))\""
+                                    : settings.phonePreset.modelSummary
                             )
                             rowDivider
                             detailRow(

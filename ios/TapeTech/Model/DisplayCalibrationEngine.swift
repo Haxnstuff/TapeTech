@@ -20,6 +20,12 @@ enum DisplayCalibrationEngine {
     static let isoCardLongEdgeMm: Double = 85.60
     static let minScaleFactor: Double = 0.95
     static let maxScaleFactor: Double = 1.05
+    static let minCustomWidthPx: Int = 200
+    static let maxCustomWidthPx: Int = 6000
+    static let minCustomHeightPx: Int = 300
+    static let maxCustomHeightPx: Int = 10000
+    static let minCustomDiagonalInches: Double = 2.0
+    static let maxCustomDiagonalInches: Double = 20.0
 
     static func readScreenMetrics(overrideSizePt: CGSize? = nil) -> ScreenMetrics {
         let screen = UIScreen.main
@@ -132,58 +138,82 @@ enum DisplayCalibrationEngine {
         "iPad16,1": 326.0, "iPad16,2": 326.0
     ]
 
-    static func presetActiveSizeMm(_ preset: PhonePreset) -> (widthMm: Double, heightMm: Double) {
-        let ppi = hypot(Double(preset.nativeWidthPx), Double(preset.nativeHeightPx)) / preset.diagonalInches
-        let pxPerMm = ppi / mmPerInch
-        return (Double(preset.nativeWidthPx) / pxPerMm, Double(preset.nativeHeightPx) / pxPerMm)
+    static func ppiFor(widthPx: Int, heightPx: Int, diagonalInches: Double) -> Double {
+        return hypot(Double(widthPx), Double(heightPx)) / diagonalInches
     }
 
-    private static let customSizeRegexes: [NSRegularExpression] = {
-        let patterns = [
-            #"^(\d+(?:\.\d+)?)\s*[*xX/,_\-]\s*(\d+(?:\.\d+)?)$"#,
-            #"^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$"#,
-            #"^(\d+(?:\.\d+)?)(?:\s+\.\s*|\s*\.\s+)(\d+(?:\.\d+)?)$"#,
-            #"^(\d+\.\d+)\.(\d+\.\d+)$"#,
-            #"^(\d+)\.(\d+)$"#
-        ]
-        return patterns.compactMap { try? NSRegularExpression(pattern: $0, options: []) }
-    }()
+    static func activeSizeMm(widthPx: Int, heightPx: Int, diagonalInches: Double) -> (widthMm: Double, heightMm: Double) {
+        let shortPx = Double(min(widthPx, heightPx))
+        let longPx = Double(max(widthPx, heightPx))
+        let ppi = hypot(shortPx, longPx) / diagonalInches
+        let pxPerMm = ppi / mmPerInch
+        return (shortPx / pxPerMm, longPx / pxPerMm)
+    }
 
-    static func parseCustomPhoneSize(_ raw: String) -> ParsedPhoneSize? {
+    static func formatDiagonalInches(_ diagonalInches: Double) -> String {
+        var formatted = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), diagonalInches)
+        while formatted.contains(".") && (formatted.hasSuffix("0") || formatted.hasSuffix(".")) {
+            formatted.removeLast()
+        }
+        return formatted
+    }
+
+    static func presetActiveSizeMm(_ preset: PhonePreset) -> (widthMm: Double, heightMm: Double) {
+        return activeSizeMm(
+            widthPx: preset.nativeWidthPx,
+            heightPx: preset.nativeHeightPx,
+            diagonalInches: preset.diagonalInches
+        )
+    }
+
+    private static let customPixelSizeRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^(\d+)\s*(?:px)?\s*(?:[*xX×/,_.-]|\s)\s*(\d+)\s*(?:px)?$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let customDiagonalRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^(\d+(?:\.\d+)?)\s*(?:"|″|''|in|inch|inches)?$"#,
+        options: [.caseInsensitive]
+    )
+
+    static func parseCustomPixelSize(_ raw: String) -> ParsedPixelSize? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, let regex = customPixelSizeRegex else { return nil }
         let nsString = trimmed as NSString
         let fullRange = NSRange(location: 0, length: nsString.length)
-
-        for regex in customSizeRegexes {
-            guard let match = regex.firstMatch(in: trimmed, options: [], range: fullRange),
-                  match.numberOfRanges >= 3 else {
-                continue
-            }
-            let firstStr = nsString.substring(with: match.range(at: 1))
-            let secondStr = nsString.substring(with: match.range(at: 2))
-            guard let first = Double(firstStr),
-                  let second = Double(secondStr),
-                  first > 0.0,
-                  second > 0.0 else {
-                return nil
-            }
-            return ParsedPhoneSize(
-                shortSide: min(first, second),
-                longSide: max(first, second)
-            )
-        }
-        return nil
-    }
-
-    static func customSizeToMm(_ parsed: ParsedPhoneSize, unit: CustomSizeUnit) -> (widthMm: Double, heightMm: Double)? {
-        let multiplier: Double = (unit == .mm) ? 1.0 : mmPerInch
-        let shortMm = parsed.shortSide * multiplier
-        let longMm = parsed.longSide * multiplier
-        guard (20.0...350.0).contains(shortMm), (30.0...500.0).contains(longMm) else {
+        guard let match = regex.firstMatch(in: trimmed, options: [], range: fullRange),
+              match.numberOfRanges >= 3 else {
             return nil
         }
-        return (shortMm, longMm)
+        let firstStr = nsString.substring(with: match.range(at: 1))
+        let secondStr = nsString.substring(with: match.range(at: 2))
+        guard let first = Int(firstStr), let second = Int(secondStr) else {
+            return nil
+        }
+        let shortPx = min(first, second)
+        let longPx = max(first, second)
+        guard (minCustomWidthPx...maxCustomWidthPx).contains(shortPx),
+              (minCustomHeightPx...maxCustomHeightPx).contains(longPx) else {
+            return nil
+        }
+        return ParsedPixelSize(widthPx: shortPx, heightPx: longPx)
+    }
+
+    static func parseCustomDiagonalInches(_ raw: String) -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let regex = customDiagonalRegex else { return nil }
+        let nsString = trimmed as NSString
+        let fullRange = NSRange(location: 0, length: nsString.length)
+        guard let match = regex.firstMatch(in: trimmed, options: [], range: fullRange),
+              match.numberOfRanges >= 2 else {
+            return nil
+        }
+        let valueStr = nsString.substring(with: match.range(at: 1))
+        guard let value = Double(valueStr),
+              (minCustomDiagonalInches...maxCustomDiagonalInches).contains(value) else {
+            return nil
+        }
+        return value
     }
 
     static func computeCalibration(
@@ -191,8 +221,9 @@ enum DisplayCalibrationEngine {
         source: CalibrationSource = .hardwarePpi,
         scaleFactor: Double = 1.0,
         phonePreset: PhonePreset = .apple,
-        customWidthMm: Double? = nil,
-        customHeightMm: Double? = nil
+        customWidthPx: Int? = nil,
+        customHeightPx: Int? = nil,
+        customDiagonalInches: Double? = nil
     ) -> DisplayCalibration {
         let safeWidthPt = max(metrics.widthPt, 1.0)
         let safeHeightPt = max(metrics.heightPt, 1.0)
@@ -212,8 +243,11 @@ enum DisplayCalibrationEngine {
         let basePtPerMm: Double
         let basePpi: Double
 
-        if phonePreset == .custom, let ch = customHeightMm, ch > 10.0 {
-            let targetHeightMm = max(customWidthMm ?? ch, ch)
+        if phonePreset == .custom,
+           let cw = customWidthPx, cw > 0,
+           let ch = customHeightPx, ch > 0,
+           let diag = customDiagonalInches, diag > 0.0 {
+            let targetHeightMm = activeSizeMm(widthPx: cw, heightPx: ch, diagonalInches: diag).heightMm
             basePtPerMm = Double(safeHeightPt) / targetHeightMm
             basePpi = basePtPerMm * effectivePointScale * mmPerInch
         } else if phonePreset != .apple {

@@ -113,13 +113,20 @@ struct PhoneSettingsScreen: View {
     private func subtitle(for preset: PhonePreset) -> String {
         switch preset {
         case .custom:
+            let dims = DisplayCalibrationEngine.activeSizeMm(
+                widthPx: settings.customPhoneWidthPx,
+                heightPx: settings.customPhoneHeightPx,
+                diagonalInches: settings.customPhoneDiagonalInches
+            )
+            let diagStr = DisplayCalibrationEngine.formatDiagonalInches(settings.customPhoneDiagonalInches)
             return String(
-                format: "%.1f × %.1f mm (%.2f × %.2f in)",
+                format: "%d × %d px · %@\" · %.1f × %.1f mm",
                 locale: usLocale,
-                settings.customPhoneWidthMm,
-                settings.customPhoneHeightMm,
-                settings.customPhoneWidthMm / DisplayCalibrationEngine.mmPerInch,
-                settings.customPhoneHeightMm / DisplayCalibrationEngine.mmPerInch
+                settings.customPhoneWidthPx,
+                settings.customPhoneHeightPx,
+                diagStr,
+                dims.widthMm,
+                dims.heightMm
             )
         case .apple:
             let hwPpi = DisplayCalibrationEngine.hardwarePpi(
@@ -156,81 +163,147 @@ struct PhoneSettingsScreen: View {
     }
 
     private var customSizeEditorCard: some View {
-        let trimmed = settings.customPhoneSizeInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsedCurrent = DisplayCalibrationEngine.parseCustomPhoneSize(trimmed)
-        let validMm = parsedCurrent.flatMap {
-            DisplayCalibrationEngine.customSizeToMm($0, unit: settings.customPhoneSizeUnit)
-        }
-        let placeholderText = (settings.customPhoneSizeUnit == .mm) ? "e.g. 72 x 159" : "e.g. 2.82 x 6.24"
+        let trimmedPx = settings.customPhonePxInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDiag = settings.customPhoneDiagonalInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedPx = DisplayCalibrationEngine.parseCustomPixelSize(trimmedPx)
+        let parsedDiag = DisplayCalibrationEngine.parseCustomDiagonalInches(trimmedDiag)
+        let isPxInvalid = !trimmedPx.isEmpty && parsedPx == nil
+        let isDiagInvalid = !trimmedDiag.isEmpty && parsedDiag == nil
+        let isAllEmpty = trimmedPx.isEmpty && trimmedDiag.isEmpty
 
         let statusText: String
         let statusColor: Color
-        if trimmed.isEmpty {
-            statusText = "Enter your screen's width & height using any separator (x, *, /, ., ,, -, _, space)."
+        let isSummaryMonospace: Bool
+
+        if isPxInvalid {
+            statusText = "Enter pixel width & height between 200–6000 × 300–10000 px (e.g. 1320 x 2868, 1216*2688, 1179, 2556)."
+            statusColor = colors.textMuted
+            isSummaryMonospace = false
+        } else if isDiagInvalid {
+            statusText = "Enter screen diagonal between 2.0\" and 20.0\" (e.g. 6.86)."
+            statusColor = colors.textMuted
+            isSummaryMonospace = false
+        } else if isAllEmpty {
+            statusText = "Enter pixel width & height using any separator (x, *, /, ., ,, -, _, space) and your screen's diagonal size."
             statusColor = colors.textSecondary
-        } else if let mmPair = validMm {
+            isSummaryMonospace = false
+        } else {
+            let effectiveW = parsedPx?.widthPx ?? settings.customPhoneWidthPx
+            let effectiveH = parsedPx?.heightPx ?? settings.customPhoneHeightPx
+            let effectiveDiag = parsedDiag ?? settings.customPhoneDiagonalInches
+            let ppi = DisplayCalibrationEngine.ppiFor(
+                widthPx: effectiveW,
+                heightPx: effectiveH,
+                diagonalInches: effectiveDiag
+            )
+            let dims = DisplayCalibrationEngine.activeSizeMm(
+                widthPx: effectiveW,
+                heightPx: effectiveH,
+                diagonalInches: effectiveDiag
+            )
+            let diagStr = DisplayCalibrationEngine.formatDiagonalInches(effectiveDiag)
             statusText = String(
-                format: "Active: %.1f × %.1f mm (%.2f × %.2f in)",
+                format: "Active: %d × %d px · %@\" · %.0f PPI (%.1f × %.1f mm)",
                 locale: usLocale,
-                mmPair.widthMm,
-                mmPair.heightMm,
-                mmPair.widthMm / DisplayCalibrationEngine.mmPerInch,
-                mmPair.heightMm / DisplayCalibrationEngine.mmPerInch
+                effectiveW,
+                effectiveH,
+                diagStr,
+                ppi,
+                dims.widthMm,
+                dims.heightMm
             )
             statusColor = colors.accent
-        } else {
-            statusText = "Enter width & height (e.g. 72 x 159, 72*159, 72, 159)"
-            statusColor = colors.textMuted
+            isSummaryMonospace = true
         }
 
         return VStack(alignment: .leading, spacing: 12.0) {
-            // Unit toggle: mm vs in
-            HStack(spacing: 4.0) {
-                unitSegmentButton(unit: .mm, label: "mm")
-                unitSegmentButton(unit: .inches, label: "in")
-            }
-            .padding(4.0)
-            .background(
-                RoundedRectangle(cornerRadius: 10.0, style: .continuous)
-                    .fill(colors.surfaceElevated)
-            )
+            VStack(alignment: .leading, spacing: 6.0) {
+                Text("Screen Resolution (px)")
+                    .font(.system(size: 13.0, weight: .semibold))
+                    .foregroundColor(colors.textPrimary)
 
-            TextField(
-                placeholderText,
-                text: Binding(
-                    get: { settings.customPhoneSizeInput },
-                    set: { newText in
-                        let parsed = DisplayCalibrationEngine.parseCustomPhoneSize(newText)
-                        let mmPair = parsed.flatMap {
-                            DisplayCalibrationEngine.customSizeToMm($0, unit: settings.customPhoneSizeUnit)
-                        }
-                        onUpdateSettings { s in
-                            s.customPhoneSizeInput = newText
-                            if let mmPair = mmPair {
-                                s.customPhoneWidthMm = mmPair.widthMm
-                                s.customPhoneHeightMm = mmPair.heightMm
+                HStack(spacing: 8.0) {
+                    TextField(
+                        "e.g. 1320 x 2868",
+                        text: Binding(
+                            get: { settings.customPhonePxInput },
+                            set: { newText in
+                                let parsed = DisplayCalibrationEngine.parseCustomPixelSize(newText)
+                                onUpdateSettings { s in
+                                    s.customPhonePxInput = newText
+                                    if let parsed = parsed {
+                                        s.customPhoneWidthPx = parsed.widthPx
+                                        s.customPhoneHeightPx = parsed.heightPx
+                                    }
+                                }
                             }
-                        }
-                    }
+                        )
+                    )
+                    .font(.system(size: 14.0, design: .monospaced))
+                    .foregroundColor(colors.textPrimary)
+                    .keyboardType(.numbersAndPunctuation)
+                    .disableAutocorrection(true)
+
+                    Text("px")
+                        .font(.system(size: 13.0, design: .monospaced))
+                        .foregroundColor(colors.textMuted)
+                }
+                .padding(.horizontal, 12.0)
+                .padding(.vertical, 10.0)
+                .background(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .fill(colors.surfaceElevated)
                 )
-            )
-            .font(.system(size: 14.0, design: .monospaced))
-            .foregroundColor(colors.textPrimary)
-            .keyboardType(.numbersAndPunctuation)
-            .disableAutocorrection(true)
-            .padding(.horizontal, 12.0)
-            .padding(.vertical, 10.0)
-            .background(
-                RoundedRectangle(cornerRadius: 10.0, style: .continuous)
-                    .fill(colors.surfaceElevated)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10.0, style: .continuous)
-                    .strokeBorder(validMm != nil ? colors.accent : colors.surfaceBorder, lineWidth: 1.0)
-            )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .strokeBorder(parsedPx != nil ? colors.accent : colors.surfaceBorder, lineWidth: 1.0)
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 6.0) {
+                Text("Diagonal Size")
+                    .font(.system(size: 13.0, weight: .semibold))
+                    .foregroundColor(colors.textPrimary)
+
+                HStack(spacing: 8.0) {
+                    TextField(
+                        "e.g. 6.86",
+                        text: Binding(
+                            get: { settings.customPhoneDiagonalInput },
+                            set: { newText in
+                                let parsed = DisplayCalibrationEngine.parseCustomDiagonalInches(newText)
+                                onUpdateSettings { s in
+                                    s.customPhoneDiagonalInput = newText
+                                    if let parsed = parsed {
+                                        s.customPhoneDiagonalInches = parsed
+                                    }
+                                }
+                            }
+                        )
+                    )
+                    .font(.system(size: 14.0, design: .monospaced))
+                    .foregroundColor(colors.textPrimary)
+                    .keyboardType(.decimalPad)
+                    .disableAutocorrection(true)
+
+                    Text("\"")
+                        .font(.system(size: 13.0, design: .monospaced))
+                        .foregroundColor(colors.textMuted)
+                }
+                .padding(.horizontal, 12.0)
+                .padding(.vertical, 10.0)
+                .background(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .fill(colors.surfaceElevated)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .strokeBorder(parsedDiag != nil ? colors.accent : colors.surfaceBorder, lineWidth: 1.0)
+                )
+            }
 
             Text(statusText)
-                .font(validMm != nil ? .system(size: 12.0, design: .monospaced) : .system(size: 12.0))
+                .font(isSummaryMonospace ? .system(size: 12.0, design: .monospaced) : .system(size: 12.0))
                 .foregroundColor(statusColor)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -244,33 +317,5 @@ struct PhoneSettingsScreen: View {
             RoundedRectangle(cornerRadius: 16.0, style: .continuous)
                 .strokeBorder(colors.surfaceBorder, lineWidth: 1.0)
         )
-    }
-
-    private func unitSegmentButton(unit: CustomSizeUnit, label: String) -> some View {
-        let selected = settings.customPhoneSizeUnit == unit
-        return Button(action: {
-            let parsed = DisplayCalibrationEngine.parseCustomPhoneSize(settings.customPhoneSizeInput)
-            let converted = parsed.flatMap {
-                DisplayCalibrationEngine.customSizeToMm($0, unit: unit)
-            }
-            onUpdateSettings { s in
-                s.customPhoneSizeUnit = unit
-                if let converted = converted {
-                    s.customPhoneWidthMm = converted.widthMm
-                    s.customPhoneHeightMm = converted.heightMm
-                }
-            }
-        }) {
-            Text(label)
-                .font(.system(size: 12.0, weight: .semibold))
-                .foregroundColor(selected ? colors.onAccent : colors.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8.0)
-                .background(
-                    RoundedRectangle(cornerRadius: 8.0, style: .continuous)
-                        .fill(selected ? colors.accent : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
     }
 }

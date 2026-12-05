@@ -82,8 +82,9 @@ class MainActivity : ComponentActivity() {
                 settings.calibrationSource,
                 settings.calibrationScaleFactor,
                 settings.phonePreset,
-                settings.customPhoneWidthMm,
-                settings.customPhoneHeightMm
+                settings.customPhoneWidthPx,
+                settings.customPhoneHeightPx,
+                settings.customPhoneDiagonalInches
             ) {
                 DisplayCalibrationEngine.computeCalibration(
                     widthPx = screenMetrics.widthPx,
@@ -93,8 +94,9 @@ class MainActivity : ComponentActivity() {
                     source = settings.calibrationSource,
                     scaleFactor = settings.calibrationScaleFactor,
                     phonePreset = settings.phonePreset,
-                    customWidthMm = settings.customPhoneWidthMm,
-                    customHeightMm = settings.customPhoneHeightMm
+                    customWidthPx = settings.customPhoneWidthPx,
+                    customHeightPx = settings.customPhoneHeightPx,
+                    customDiagonalInches = settings.customPhoneDiagonalInches
                 )
             }
 

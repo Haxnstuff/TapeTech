@@ -4,10 +4,10 @@ import android.app.Activity
 import android.os.Build
 import android.util.DisplayMetrics
 import com.haxnstuff.redmagicruler.model.CalibrationSource
-import com.haxnstuff.redmagicruler.model.CustomSizeUnit
 import com.haxnstuff.redmagicruler.model.DisplayCalibration
-import com.haxnstuff.redmagicruler.model.ParsedPhoneSize
+import com.haxnstuff.redmagicruler.model.ParsedPixelSize
 import com.haxnstuff.redmagicruler.model.PhonePreset
+import java.util.Locale
 import kotlin.math.hypot
 
 data class ScreenMetrics(
@@ -32,6 +32,21 @@ object DisplayCalibrationEngine {
     const val ISO_CARD_LONG_EDGE_MM = 85.60
     const val MIN_SCALE_FACTOR = 0.95f
     const val MAX_SCALE_FACTOR = 1.05f
+    const val MIN_CUSTOM_WIDTH_PX = 200
+    const val MAX_CUSTOM_WIDTH_PX = 6000
+    const val MIN_CUSTOM_HEIGHT_PX = 300
+    const val MAX_CUSTOM_HEIGHT_PX = 10000
+    const val MIN_CUSTOM_DIAGONAL_INCHES = 2.0
+    const val MAX_CUSTOM_DIAGONAL_INCHES = 20.0
+
+    private val customPixelSizeRegex = Regex(
+        """^(\d+)\s*(?:px)?\s*(?:[*xX×/,_.-]|\s)\s*(\d+)\s*(?:px)?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val customDiagonalRegex = Regex(
+        """^(\d+(?:\.\d+)?)\s*(?:"|″|''|in|inch|inches)?$""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun readScreenMetrics(activity: Activity): ScreenMetrics {
         val displayMetrics = activity.resources.displayMetrics
@@ -53,45 +68,51 @@ object DisplayCalibrationEngine {
         )
     }
 
-    fun presetActiveSizeMm(preset: PhonePreset): Pair<Double, Double> {
-        val ppi = hypot(preset.nativeWidthPx.toDouble(), preset.nativeHeightPx.toDouble()) /
-            preset.diagonalInches
-        val pxPerMm = ppi / MM_PER_INCH
-        return (preset.nativeWidthPx / pxPerMm) to (preset.nativeHeightPx / pxPerMm)
+    fun ppiFor(widthPx: Int, heightPx: Int, diagonalInches: Double): Double {
+        return hypot(widthPx.toDouble(), heightPx.toDouble()) / diagonalInches
     }
 
-    fun parseCustomPhoneSize(raw: String): ParsedPhoneSize? {
+    fun activeSizeMm(widthPx: Int, heightPx: Int, diagonalInches: Double): Pair<Double, Double> {
+        val shortPx = minOf(widthPx, heightPx).toDouble()
+        val longPx = maxOf(widthPx, heightPx).toDouble()
+        val ppi = hypot(shortPx, longPx) / diagonalInches
+        val pxPerMm = ppi / MM_PER_INCH
+        return (shortPx / pxPerMm) to (longPx / pxPerMm)
+    }
+
+    fun formatDiagonalInches(diagonalInches: Double): String {
+        return String.format(Locale.US, "%.2f", diagonalInches)
+            .trimEnd('0')
+            .trimEnd('.')
+    }
+
+    fun presetActiveSizeMm(preset: PhonePreset): Pair<Double, Double> {
+        return activeSizeMm(preset.nativeWidthPx, preset.nativeHeightPx, preset.diagonalInches)
+    }
+
+    fun parseCustomPixelSize(raw: String): ParsedPixelSize? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-
-        val patterns = listOf(
-            Regex("""^(\d+(?:\.\d+)?)\s*[*xX/,_\-]\s*(\d+(?:\.\d+)?)$"""),
-            Regex("""^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$"""),
-            Regex("""^(\d+(?:\.\d+)?)(?:\s+\.\s*|\s*\.\s+)(\d+(?:\.\d+)?)$"""),
-            Regex("""^(\d+\.\d+)\.(\d+\.\d+)$"""),
-            Regex("""^(\d+)\.(\d+)$""")
-        )
-
-        val match = patterns.firstNotNullOfOrNull { it.matchEntire(trimmed) } ?: return null
-        val first = match.groupValues[1].toDoubleOrNull() ?: return null
-        val second = match.groupValues[2].toDoubleOrNull() ?: return null
-        if (first <= 0.0 || second <= 0.0) return null
-
-        return ParsedPhoneSize(
-            shortSide = minOf(first, second),
-            longSide = maxOf(first, second)
-        )
+        val match = customPixelSizeRegex.matchEntire(trimmed) ?: return null
+        val first = match.groupValues[1].toIntOrNull() ?: return null
+        val second = match.groupValues[2].toIntOrNull() ?: return null
+        val shortPx = minOf(first, second)
+        val longPx = maxOf(first, second)
+        if (shortPx !in MIN_CUSTOM_WIDTH_PX..MAX_CUSTOM_WIDTH_PX ||
+            longPx !in MIN_CUSTOM_HEIGHT_PX..MAX_CUSTOM_HEIGHT_PX
+        ) {
+            return null
+        }
+        return ParsedPixelSize(widthPx = shortPx, heightPx = longPx)
     }
 
-    fun customSizeToMm(parsed: ParsedPhoneSize, unit: CustomSizeUnit): Pair<Double, Double>? {
-        val multiplier = when (unit) {
-            CustomSizeUnit.MM -> 1.0
-            CustomSizeUnit.INCHES -> MM_PER_INCH
-        }
-        val shortMm = parsed.shortSide * multiplier
-        val longMm = parsed.longSide * multiplier
-        if (shortMm !in 20.0..350.0 || longMm !in 30.0..500.0) return null
-        return shortMm to longMm
+    fun parseCustomDiagonalInches(raw: String): Double? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val match = customDiagonalRegex.matchEntire(trimmed) ?: return null
+        val value = match.groupValues[1].toDoubleOrNull() ?: return null
+        if (value !in MIN_CUSTOM_DIAGONAL_INCHES..MAX_CUSTOM_DIAGONAL_INCHES) return null
+        return value
     }
 
     fun computeCalibration(
@@ -102,8 +123,9 @@ object DisplayCalibrationEngine {
         source: CalibrationSource = CalibrationSource.REDMAGIC_11_PRO,
         scaleFactor: Float = 1.0f,
         phonePreset: PhonePreset = PhonePreset.REDMAGIC,
-        customWidthMm: Double? = null,
-        customHeightMm: Double? = null
+        customWidthPx: Int? = null,
+        customHeightPx: Int? = null,
+        customDiagonalInches: Double? = null
     ): DisplayCalibration {
         val safeWidth = widthPx.coerceAtLeast(1)
         val safeHeight = heightPx.coerceAtLeast(1)
@@ -120,10 +142,11 @@ object DisplayCalibrationEngine {
             CalibrationSource.REDMAGIC_11_PRO -> {
                 val targetHeightMm = if (
                     phonePreset == PhonePreset.CUSTOM &&
-                    customHeightMm != null &&
-                    customHeightMm > 10.0
+                    customWidthPx != null && customWidthPx > 0 &&
+                    customHeightPx != null && customHeightPx > 0 &&
+                    customDiagonalInches != null && customDiagonalInches > 0.0
                 ) {
-                    maxOf(customWidthMm ?: customHeightMm, customHeightMm)
+                    activeSizeMm(customWidthPx, customHeightPx, customDiagonalInches).second
                 } else {
                     val effectivePreset = if (phonePreset == PhonePreset.CUSTOM) {
                         PhonePreset.REDMAGIC

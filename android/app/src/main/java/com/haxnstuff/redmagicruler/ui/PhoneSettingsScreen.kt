@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -34,10 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haxnstuff.redmagicruler.calibration.DisplayCalibrationEngine
-import com.haxnstuff.redmagicruler.model.CustomSizeUnit
 import com.haxnstuff.redmagicruler.model.PhonePreset
 import com.haxnstuff.redmagicruler.model.RulerSettings
 import com.haxnstuff.redmagicruler.ui.theme.LocalRulerColors
@@ -118,13 +118,22 @@ fun PhoneSettingsScreen(
             for (preset in PhonePreset.entries) {
                 val isSelected = settings.phonePreset == preset
                 val subtitle = if (preset == PhonePreset.CUSTOM) {
+                    val (wMm, hMm) = DisplayCalibrationEngine.activeSizeMm(
+                        settings.customPhoneWidthPx,
+                        settings.customPhoneHeightPx,
+                        settings.customPhoneDiagonalInches
+                    )
+                    val diagStr = DisplayCalibrationEngine.formatDiagonalInches(
+                        settings.customPhoneDiagonalInches
+                    )
                     String.format(
                         Locale.US,
-                        "%.1f × %.1f mm (%.2f × %.2f in)",
-                        settings.customPhoneWidthMm,
-                        settings.customPhoneHeightMm,
-                        settings.customPhoneWidthMm / DisplayCalibrationEngine.MM_PER_INCH,
-                        settings.customPhoneHeightMm / DisplayCalibrationEngine.MM_PER_INCH
+                        "%d × %d px · %s\" · %.1f × %.1f mm",
+                        settings.customPhoneWidthPx,
+                        settings.customPhoneHeightPx,
+                        diagStr,
+                        wMm,
+                        hMm
                     )
                 } else {
                     val (wMm, hMm) = DisplayCalibrationEngine.presetActiveSizeMm(preset)
@@ -212,132 +221,167 @@ fun PhoneSettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Unit Toggle: mm vs in
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surfaceElevated)
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val unitOptions = listOf(
-                                CustomSizeUnit.MM to "mm",
-                                CustomSizeUnit.INCHES to "in"
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Screen Resolution (px)",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
-                            for ((unit, label) in unitOptions) {
-                                val selected = settings.customPhoneSizeUnit == unit
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) colors.accent else Color.Transparent)
-                                        .clickable {
-                                            val parsed = DisplayCalibrationEngine.parseCustomPhoneSize(
-                                                settings.customPhoneSizeInput
+                            OutlinedTextField(
+                                value = settings.customPhoneSizeInput,
+                                onValueChange = { newText ->
+                                    val parsed = DisplayCalibrationEngine.parseCustomPixelSize(newText)
+                                    if (parsed != null) {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                customPhoneSizeInput = newText,
+                                                customPhoneWidthPx = parsed.widthPx,
+                                                customPhoneHeightPx = parsed.heightPx
                                             )
-                                            val converted = parsed?.let {
-                                                DisplayCalibrationEngine.customSizeToMm(it, unit)
-                                            }
-                                            if (converted != null) {
-                                                onUpdateSettings(
-                                                    settings.copy(
-                                                        customPhoneSizeUnit = unit,
-                                                        customPhoneWidthMm = converted.first,
-                                                        customPhoneHeightMm = converted.second
-                                                    )
-                                                )
-                                            } else {
-                                                onUpdateSettings(settings.copy(customPhoneSizeUnit = unit))
-                                            }
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (selected) Color.White else colors.textSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-
-                        val placeholderText = when (settings.customPhoneSizeUnit) {
-                            CustomSizeUnit.MM -> "e.g. 72 x 159"
-                            CustomSizeUnit.INCHES -> "e.g. 2.82 x 6.24"
-                        }
-
-                        OutlinedTextField(
-                            value = settings.customPhoneSizeInput,
-                            onValueChange = { newText ->
-                                val parsed = DisplayCalibrationEngine.parseCustomPhoneSize(newText)
-                                val mmPair = parsed?.let {
-                                    DisplayCalibrationEngine.customSizeToMm(it, settings.customPhoneSizeUnit)
-                                }
-                                if (mmPair != null) {
-                                    onUpdateSettings(
-                                        settings.copy(
-                                            customPhoneSizeInput = newText,
-                                            customPhoneWidthMm = mmPair.first,
-                                            customPhoneHeightMm = mmPair.second
                                         )
+                                    } else {
+                                        onUpdateSettings(settings.copy(customPhoneSizeInput = newText))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        text = "e.g. 1216 x 2688",
+                                        color = colors.textMuted,
+                                        fontFamily = FontFamily.Monospace
                                     )
-                                } else {
-                                    onUpdateSettings(settings.copy(customPhoneSizeInput = newText))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    text = placeholderText,
-                                    color = colors.textMuted,
-                                    fontFamily = FontFamily.Monospace
+                                },
+                                trailingIcon = {
+                                    Text(
+                                        text = "px",
+                                        color = colors.textMuted,
+                                        fontSize = 13.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary,
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.surfaceBorder,
+                                    cursorColor = colors.accent
                                 )
-                            },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = colors.textPrimary,
-                                unfocusedTextColor = colors.textPrimary,
-                                focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = colors.surfaceBorder,
-                                cursorColor = colors.accent
                             )
-                        )
-
-                        val trimmed = settings.customPhoneSizeInput.trim()
-                        val parsedCurrent = DisplayCalibrationEngine.parseCustomPhoneSize(trimmed)
-                        val validMm = parsedCurrent?.let {
-                            DisplayCalibrationEngine.customSizeToMm(it, settings.customPhoneSizeUnit)
                         }
 
-                        val statusText = when {
-                            trimmed.isEmpty() ->
-                                "Enter your screen's width & height using any separator (x, *, /, ., ,, -, _, space)."
-                            validMm != null ->
-                                String.format(
-                                    Locale.US,
-                                    "Active: %.1f × %.1f mm (%.2f × %.2f in)",
-                                    validMm.first,
-                                    validMm.second,
-                                    validMm.first / DisplayCalibrationEngine.MM_PER_INCH,
-                                    validMm.second / DisplayCalibrationEngine.MM_PER_INCH
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Diagonal Size",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            OutlinedTextField(
+                                value = settings.customPhoneDiagonalInput,
+                                onValueChange = { newText ->
+                                    val parsedDiag = DisplayCalibrationEngine.parseCustomDiagonalInches(newText)
+                                    if (parsedDiag != null) {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                customPhoneDiagonalInput = newText,
+                                                customPhoneDiagonalInches = parsedDiag
+                                            )
+                                        )
+                                    } else {
+                                        onUpdateSettings(settings.copy(customPhoneDiagonalInput = newText))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                placeholder = {
+                                    Text(
+                                        text = "e.g. 6.85",
+                                        color = colors.textMuted,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                trailingIcon = {
+                                    Text(
+                                        text = "\"",
+                                        color = colors.textMuted,
+                                        fontSize = 13.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary,
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.surfaceBorder,
+                                    cursorColor = colors.accent
                                 )
-                            else ->
-                                "Enter width & height (e.g. 72 x 159, 72*159, 72, 159)"
+                            )
                         }
-                        val statusColor = when {
-                            trimmed.isEmpty() -> colors.textSecondary
-                            validMm != null -> colors.accent
-                            else -> colors.textMuted
+
+                        val trimmedPx = settings.customPhoneSizeInput.trim()
+                        val trimmedDiag = settings.customPhoneDiagonalInput.trim()
+                        val parsedPx = DisplayCalibrationEngine.parseCustomPixelSize(trimmedPx)
+                        val parsedDiag = DisplayCalibrationEngine.parseCustomDiagonalInches(trimmedDiag)
+                        val isPxInvalid = trimmedPx.isNotEmpty() && parsedPx == null
+                        val isDiagInvalid = trimmedDiag.isNotEmpty() && parsedDiag == null
+                        val isAllEmpty = trimmedPx.isEmpty() && trimmedDiag.isEmpty()
+
+                        val statusText: String
+                        val statusColor: Color
+                        val isSummaryMonospace: Boolean
+                        when {
+                            isPxInvalid -> {
+                                statusText =
+                                    "Enter pixel width & height between 200–6000 × 300–10000 px (e.g. 1216 x 2688, 1080*2400, 1440, 3120)."
+                                statusColor = colors.textMuted
+                                isSummaryMonospace = false
+                            }
+                            isDiagInvalid -> {
+                                statusText =
+                                    "Enter screen diagonal between 2.0\" and 20.0\" (e.g. 6.85)."
+                                statusColor = colors.textMuted
+                                isSummaryMonospace = false
+                            }
+                            isAllEmpty -> {
+                                statusText =
+                                    "Enter pixel width & height using any separator (x, *, /, ., ,, -, _, space) and your screen's diagonal size."
+                                statusColor = colors.textSecondary
+                                isSummaryMonospace = false
+                            }
+                            else -> {
+                                val effectiveW = parsedPx?.widthPx ?: settings.customPhoneWidthPx
+                                val effectiveH = parsedPx?.heightPx ?: settings.customPhoneHeightPx
+                                val effectiveDiag = parsedDiag ?: settings.customPhoneDiagonalInches
+                                val ppi = DisplayCalibrationEngine.ppiFor(effectiveW, effectiveH, effectiveDiag)
+                                val (wMm, hMm) = DisplayCalibrationEngine.activeSizeMm(
+                                    effectiveW,
+                                    effectiveH,
+                                    effectiveDiag
+                                )
+                                val diagStr = DisplayCalibrationEngine.formatDiagonalInches(effectiveDiag)
+                                statusText = String.format(
+                                    Locale.US,
+                                    "Active: %d × %d px · %s\" · %.0f PPI (%.1f × %.1f mm)",
+                                    effectiveW,
+                                    effectiveH,
+                                    diagStr,
+                                    ppi,
+                                    wMm,
+                                    hMm
+                                )
+                                statusColor = colors.accent
+                                isSummaryMonospace = true
+                            }
                         }
 
                         Text(
                             text = statusText,
                             color = statusColor,
                             fontSize = 12.sp,
-                            fontFamily = if (validMm != null) FontFamily.Monospace else FontFamily.Default
+                            fontFamily = if (isSummaryMonospace) FontFamily.Monospace else FontFamily.Default
                         )
                     }
                 }

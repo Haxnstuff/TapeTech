@@ -14,8 +14,8 @@ targets:
       base:
         SWIFT_VERSION: "5.0"
         PRODUCT_BUNDLE_IDENTIFIER: com.haxnstuff.tapetech
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.0.1"
+        CURRENT_PROJECT_VERSION: "2"
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: TapeTech/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"

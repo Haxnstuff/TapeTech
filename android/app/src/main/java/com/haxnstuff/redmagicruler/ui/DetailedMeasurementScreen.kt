@@ -304,7 +304,8 @@ fun DetailedMeasurementScreen(
                         label = "Phone Profile",
                         value = settings.phonePreset.displayName,
                         secondaryValue = if (settings.phonePreset == PhonePreset.CUSTOM) {
-                            null
+                            "${settings.customPhoneWidthPx} × ${settings.customPhoneHeightPx} px · " +
+                                "${DisplayCalibrationEngine.formatDiagonalInches(settings.customPhoneDiagonalInches)}\""
                         } else {
                             settings.phonePreset.modelSummary
                         }

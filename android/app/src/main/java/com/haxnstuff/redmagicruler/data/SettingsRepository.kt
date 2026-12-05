@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.haxnstuff.redmagicruler.calibration.DisplayCalibrationEngine
 import com.haxnstuff.redmagicruler.model.CalibrationSource
-import com.haxnstuff.redmagicruler.model.CustomSizeUnit
 import com.haxnstuff.redmagicruler.model.OriginMode
 import com.haxnstuff.redmagicruler.model.PanelCorner
 import com.haxnstuff.redmagicruler.model.PanelPosition
@@ -70,12 +69,28 @@ class SettingsRepository(context: Context) {
             prefs.getString(KEY_PHONE_PRESET, null),
             PhonePreset.REDMAGIC
         )
-        val customPhoneSizeInput = prefs.getString(KEY_CUSTOM_PHONE_SIZE_INPUT, "") ?: ""
-        val customPhoneWidthMm = prefs.getFloat(KEY_CUSTOM_PHONE_WIDTH_MM, 71.71f).toDouble()
-        val customPhoneHeightMm = prefs.getFloat(KEY_CUSTOM_PHONE_HEIGHT_MM, 158.52f).toDouble()
-        val customPhoneSizeUnit = enumOrDefault(
-            prefs.getString(KEY_CUSTOM_PHONE_SIZE_UNIT, null),
-            CustomSizeUnit.MM
+        val customPhoneSizeInput = prefs.getString(KEY_CUSTOM_PHONE_PX_INPUT, "") ?: ""
+        val customPhoneDiagonalInput = prefs.getString(KEY_CUSTOM_PHONE_DIAGONAL_INPUT, "") ?: ""
+        val customPhoneWidthPx = prefs.getInt(
+            KEY_CUSTOM_PHONE_WIDTH_PX,
+            DisplayCalibrationEngine.NATIVE_WIDTH_PX
+        ).coerceIn(
+            DisplayCalibrationEngine.MIN_CUSTOM_WIDTH_PX,
+            DisplayCalibrationEngine.MAX_CUSTOM_WIDTH_PX
+        )
+        val customPhoneHeightPx = prefs.getInt(
+            KEY_CUSTOM_PHONE_HEIGHT_PX,
+            DisplayCalibrationEngine.NATIVE_HEIGHT_PX
+        ).coerceIn(
+            DisplayCalibrationEngine.MIN_CUSTOM_HEIGHT_PX,
+            DisplayCalibrationEngine.MAX_CUSTOM_HEIGHT_PX
+        )
+        val customPhoneDiagonalInches = prefs.getFloat(
+            KEY_CUSTOM_PHONE_DIAGONAL_INCHES,
+            DisplayCalibrationEngine.DIAGONAL_INCHES.toFloat()
+        ).toDouble().coerceIn(
+            DisplayCalibrationEngine.MIN_CUSTOM_DIAGONAL_INCHES,
+            DisplayCalibrationEngine.MAX_CUSTOM_DIAGONAL_INCHES
         )
         val customThemeBgArgb = prefs.getLong(KEY_CUSTOM_THEME_BG, 0xFF000000L)
         val customThemeAccentArgb = prefs.getLong(KEY_CUSTOM_THEME_ACCENT, 0xFF00E5FFL)
@@ -100,9 +115,10 @@ class SettingsRepository(context: Context) {
             zoomPanelPosition = zoomPanelPosition,
             phonePreset = phonePreset,
             customPhoneSizeInput = customPhoneSizeInput,
-            customPhoneWidthMm = customPhoneWidthMm,
-            customPhoneHeightMm = customPhoneHeightMm,
-            customPhoneSizeUnit = customPhoneSizeUnit,
+            customPhoneDiagonalInput = customPhoneDiagonalInput,
+            customPhoneWidthPx = customPhoneWidthPx,
+            customPhoneHeightPx = customPhoneHeightPx,
+            customPhoneDiagonalInches = customPhoneDiagonalInches,
             customThemeBgArgb = customThemeBgArgb,
             customThemeAccentArgb = customThemeAccentArgb,
             customThemeTickArgb = customThemeTickArgb
@@ -148,10 +164,29 @@ class SettingsRepository(context: Context) {
         )
         editor
             .putString(KEY_PHONE_PRESET, settings.phonePreset.name)
-            .putString(KEY_CUSTOM_PHONE_SIZE_INPUT, settings.customPhoneSizeInput)
-            .putFloat(KEY_CUSTOM_PHONE_WIDTH_MM, settings.customPhoneWidthMm.toFloat())
-            .putFloat(KEY_CUSTOM_PHONE_HEIGHT_MM, settings.customPhoneHeightMm.toFloat())
-            .putString(KEY_CUSTOM_PHONE_SIZE_UNIT, settings.customPhoneSizeUnit.name)
+            .putString(KEY_CUSTOM_PHONE_PX_INPUT, settings.customPhoneSizeInput)
+            .putString(KEY_CUSTOM_PHONE_DIAGONAL_INPUT, settings.customPhoneDiagonalInput)
+            .putInt(
+                KEY_CUSTOM_PHONE_WIDTH_PX,
+                settings.customPhoneWidthPx.coerceIn(
+                    DisplayCalibrationEngine.MIN_CUSTOM_WIDTH_PX,
+                    DisplayCalibrationEngine.MAX_CUSTOM_WIDTH_PX
+                )
+            )
+            .putInt(
+                KEY_CUSTOM_PHONE_HEIGHT_PX,
+                settings.customPhoneHeightPx.coerceIn(
+                    DisplayCalibrationEngine.MIN_CUSTOM_HEIGHT_PX,
+                    DisplayCalibrationEngine.MAX_CUSTOM_HEIGHT_PX
+                )
+            )
+            .putFloat(
+                KEY_CUSTOM_PHONE_DIAGONAL_INCHES,
+                settings.customPhoneDiagonalInches.coerceIn(
+                    DisplayCalibrationEngine.MIN_CUSTOM_DIAGONAL_INCHES,
+                    DisplayCalibrationEngine.MAX_CUSTOM_DIAGONAL_INCHES
+                ).toFloat()
+            )
             .putLong(KEY_CUSTOM_THEME_BG, settings.customThemeBgArgb)
             .putLong(KEY_CUSTOM_THEME_ACCENT, settings.customThemeAccentArgb)
             .putLong(KEY_CUSTOM_THEME_TICK, settings.customThemeTickArgb)
@@ -217,10 +252,11 @@ class SettingsRepository(context: Context) {
         private const val KEY_MIGRATED_ZOOM_SIDE_BY_SIDE = "migrated_zoom_side_by_side"
         private const val CORNER_NONE = "NONE"
         private const val KEY_PHONE_PRESET = "phone_preset"
-        private const val KEY_CUSTOM_PHONE_SIZE_INPUT = "custom_phone_size_input"
-        private const val KEY_CUSTOM_PHONE_WIDTH_MM = "custom_phone_width_mm"
-        private const val KEY_CUSTOM_PHONE_HEIGHT_MM = "custom_phone_height_mm"
-        private const val KEY_CUSTOM_PHONE_SIZE_UNIT = "custom_phone_size_unit"
+        private const val KEY_CUSTOM_PHONE_PX_INPUT = "custom_phone_px_input"
+        private const val KEY_CUSTOM_PHONE_DIAGONAL_INPUT = "custom_phone_diagonal_input"
+        private const val KEY_CUSTOM_PHONE_WIDTH_PX = "custom_phone_width_px"
+        private const val KEY_CUSTOM_PHONE_HEIGHT_PX = "custom_phone_height_px"
+        private const val KEY_CUSTOM_PHONE_DIAGONAL_INCHES = "custom_phone_diagonal_inches"
         private const val KEY_CUSTOM_THEME_BG = "custom_theme_bg"
         private const val KEY_CUSTOM_THEME_ACCENT = "custom_theme_accent"
         private const val KEY_CUSTOM_THEME_TICK = "custom_theme_tick"

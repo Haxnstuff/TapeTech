@@ -90,11 +90,6 @@ data class PanelPosition(
     }
 }
 
-enum class CustomSizeUnit {
-    MM,
-    INCHES
-}
-
 enum class PhonePreset(
     val displayName: String,
     val modelSummary: String,
@@ -109,9 +104,9 @@ enum class PhonePreset(
     CUSTOM("Custom", "Custom screen size", 6.85, 1216, 2688)
 }
 
-data class ParsedPhoneSize(
-    val shortSide: Double,
-    val longSide: Double
+data class ParsedPixelSize(
+    val widthPx: Int,
+    val heightPx: Int
 )
 
 data class RulerSettings(
@@ -133,9 +128,10 @@ data class RulerSettings(
     val zoomPanelPosition: PanelPosition = PanelPosition.fromCorner(PanelCorner.BOTTOM_LEFT),
     val phonePreset: PhonePreset = PhonePreset.REDMAGIC,
     val customPhoneSizeInput: String = "",
-    val customPhoneWidthMm: Double = 71.71,
-    val customPhoneHeightMm: Double = 158.52,
-    val customPhoneSizeUnit: CustomSizeUnit = CustomSizeUnit.MM,
+    val customPhoneDiagonalInput: String = "",
+    val customPhoneWidthPx: Int = 1216,
+    val customPhoneHeightPx: Int = 2688,
+    val customPhoneDiagonalInches: Double = 6.85,
     val customThemeBgArgb: Long = 0xFF000000L,
     val customThemeAccentArgb: Long = 0xFF00E5FFL,
     val customThemeTickArgb: Long = 0xFFF4F6FAL

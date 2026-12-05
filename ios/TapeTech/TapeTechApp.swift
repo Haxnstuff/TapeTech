@@ -56,8 +56,9 @@ private struct TapeTechRootView: View {
             source: settings.calibrationSource,
             scaleFactor: settings.calibrationScaleFactor,
             phonePreset: settings.phonePreset,
-            customWidthMm: settings.customPhoneWidthMm,
-            customHeightMm: settings.customPhoneHeightMm
+            customWidthPx: settings.customPhoneWidthPx,
+            customHeightPx: settings.customPhoneHeightPx,
+            customDiagonalInches: settings.customPhoneDiagonalInches
         )
     }
 

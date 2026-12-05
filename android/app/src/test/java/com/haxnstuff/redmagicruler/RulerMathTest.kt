@@ -3,7 +3,6 @@ package com.haxnstuff.redmagicruler
 import androidx.compose.ui.graphics.Color
 import com.haxnstuff.redmagicruler.calibration.DisplayCalibrationEngine
 import com.haxnstuff.redmagicruler.model.CalibrationSource
-import com.haxnstuff.redmagicruler.model.CustomSizeUnit
 import com.haxnstuff.redmagicruler.model.MarkingHaptic
 import com.haxnstuff.redmagicruler.model.OriginMode
 import com.haxnstuff.redmagicruler.model.PanelCorner
@@ -269,47 +268,55 @@ class RulerMathTest {
     @Test
     fun customPhoneSizeParserAcceptsAllTwentyCombinations() {
         val inputs = listOf(
-            "72*159",
-            "72x159",
-            "72X159",
-            "72/159",
-            "72.159",
-            "72,159",
-            "72 159",
-            "72-159",
-            "72_159",
-            "72, 159",
-            "72. 159",
-            "72 * 159",
-            "72 x 159",
-            "72 X 159",
-            "72 / 159",
-            "72 . 159",
-            "72 , 159",
-            "72  159",
-            "72 - 159",
-            "72 _ 159"
+            "1216*2688",
+            "1216x2688",
+            "1216X2688",
+            "1216/2688",
+            "1216.2688",
+            "1216,2688",
+            "1216 2688",
+            "1216-2688",
+            "1216_2688",
+            "1216, 2688",
+            "1216. 2688",
+            "1216 * 2688",
+            "1216 x 2688",
+            "1216 X 2688",
+            "1216 / 2688",
+            "1216 . 2688",
+            "1216 , 2688",
+            "1216  2688",
+            "1216 - 2688",
+            "1216 _ 2688",
+            "1216 × 2688",
+            "1216 x 2688 px",
+            "2688 x 1216"
         )
         for (input in inputs) {
-            val parsed = DisplayCalibrationEngine.parseCustomPhoneSize(input)
+            val parsed = DisplayCalibrationEngine.parseCustomPixelSize(input)
             assertNotNull("Expected valid parse for '$input'", parsed)
-            assertEquals(72.0, parsed!!.shortSide, 1e-6)
-            assertEquals(159.0, parsed.longSide, 1e-6)
+            assertEquals(1216, parsed!!.widthPx)
+            assertEquals(2688, parsed.heightPx)
         }
 
-        val decimalMm = DisplayCalibrationEngine.parseCustomPhoneSize("71.7 x 158.5")
-        assertNotNull(decimalMm)
-        assertEquals(71.7, decimalMm!!.shortSide, 1e-6)
-        assertEquals(158.5, decimalMm.longSide, 1e-6)
+        assertNull(DisplayCalibrationEngine.parseCustomPixelSize(""))
+        assertNull(DisplayCalibrationEngine.parseCustomPixelSize("abc"))
+        assertNull(DisplayCalibrationEngine.parseCustomPixelSize("0 x 0"))
+        assertNull(DisplayCalibrationEngine.parseCustomPixelSize("71.7 x 158.5"))
+        assertNull(DisplayCalibrationEngine.parseCustomPixelSize("100 x 200"))
 
-        val decimalInches = DisplayCalibrationEngine.parseCustomPhoneSize("2.82, 6.24")
-        assertNotNull(decimalInches)
-        assertEquals(2.82, decimalInches!!.shortSide, 1e-6)
-        assertEquals(6.24, decimalInches.longSide, 1e-6)
+        assertEquals(6.85, DisplayCalibrationEngine.parseCustomDiagonalInches("6.85")!!, 1e-6)
+        assertEquals(6.85, DisplayCalibrationEngine.parseCustomDiagonalInches("6.85\"")!!, 1e-6)
+        assertEquals(6.85, DisplayCalibrationEngine.parseCustomDiagonalInches("6.85 in")!!, 1e-6)
+        assertEquals(6.1, DisplayCalibrationEngine.parseCustomDiagonalInches("6.1")!!, 1e-6)
+        assertNull(DisplayCalibrationEngine.parseCustomDiagonalInches(""))
+        assertNull(DisplayCalibrationEngine.parseCustomDiagonalInches("abc"))
+        assertNull(DisplayCalibrationEngine.parseCustomDiagonalInches("1.5"))
+        assertNull(DisplayCalibrationEngine.parseCustomDiagonalInches("25"))
 
-        assertNull(DisplayCalibrationEngine.parseCustomPhoneSize(""))
-        assertNull(DisplayCalibrationEngine.parseCustomPhoneSize("abc"))
-        assertNull(DisplayCalibrationEngine.parseCustomPhoneSize("0 x 0"))
+        assertEquals("6.85", DisplayCalibrationEngine.formatDiagonalInches(6.85))
+        assertEquals("6.8", DisplayCalibrationEngine.formatDiagonalInches(6.80))
+        assertEquals("7", DisplayCalibrationEngine.formatDiagonalInches(7.0))
     }
 
     @Test
@@ -349,30 +356,35 @@ class RulerMathTest {
         assertTrue(pixel.pxPerMm > apple.pxPerMm)
         assertTrue(apple.pxPerMm > galaxy.pxPerMm)
 
-        val customMmCal = DisplayCalibrationEngine.computeCalibration(
-            widthPx = 1216,
-            heightPx = 2688,
+        val customNativeCal = DisplayCalibrationEngine.computeCalibration(
+            widthPx = 1080,
+            heightPx = 2400,
             systemXdpi = 430f,
             systemYdpi = 430f,
             phonePreset = PhonePreset.CUSTOM,
-            customWidthMm = 70.0,
-            customHeightMm = 150.0
+            customWidthPx = 1080,
+            customHeightPx = 2400,
+            customDiagonalInches = 6.1
         )
-        assertEquals(150.0, customMmCal.activeHeightMm, 0.05)
-        assertEquals(2688.0 / 150.0, customMmCal.pxPerMm, 0.01)
+        val expectedPpi61 = kotlin.math.hypot(1080.0, 2400.0) / 6.1
+        val expectedPxPerMm61 = expectedPpi61 / DisplayCalibrationEngine.MM_PER_INCH
+        assertEquals(expectedPpi61, customNativeCal.effectivePpi, 0.05)
+        assertEquals(expectedPxPerMm61, customNativeCal.pxPerMm, 0.01)
+        assertEquals(2400.0 / expectedPxPerMm61, customNativeCal.activeHeightMm, 0.05)
 
-        val parsedIn = DisplayCalibrationEngine.parseCustomPhoneSize("2.82 x 6.24")!!
-        val inToMm = DisplayCalibrationEngine.customSizeToMm(parsedIn, CustomSizeUnit.INCHES)!!
-        val customInCal = DisplayCalibrationEngine.computeCalibration(
-            widthPx = 1216,
-            heightPx = 2688,
+        val expectedSizeMm68 = DisplayCalibrationEngine.activeSizeMm(1440, 3120, 6.8)
+        val customScaledCal = DisplayCalibrationEngine.computeCalibration(
+            widthPx = 1080,
+            heightPx = 2340,
             systemXdpi = 430f,
             systemYdpi = 430f,
             phonePreset = PhonePreset.CUSTOM,
-            customWidthMm = inToMm.first,
-            customHeightMm = inToMm.second
+            customWidthPx = 1440,
+            customHeightPx = 3120,
+            customDiagonalInches = 6.8
         )
-        assertEquals(6.24 * DisplayCalibrationEngine.MM_PER_INCH, customInCal.activeHeightMm, 0.05)
+        assertEquals(expectedSizeMm68.second, customScaledCal.activeHeightMm, 0.05)
+        assertEquals(2340.0 / expectedSizeMm68.second, customScaledCal.pxPerMm, 0.01)
     }
 
     @Test

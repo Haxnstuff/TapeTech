@@ -18,10 +18,7 @@ final class SettingsStore: ObservableObject {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.storageKey),
            var decoded = try? JSONDecoder().decode(RulerSettings.self, from: data) {
-            decoded.calibrationScaleFactor = min(
-                max(decoded.calibrationScaleFactor, DisplayCalibrationEngine.minScaleFactor),
-                DisplayCalibrationEngine.maxScaleFactor
-            )
+            Self.clamp(&decoded)
             self.settings = decoded
         } else {
             self.settings = RulerSettings()
@@ -31,11 +28,27 @@ final class SettingsStore: ObservableObject {
     func update(_ transform: (inout RulerSettings) -> Void) {
         var copy = settings
         transform(&copy)
-        copy.calibrationScaleFactor = min(
-            max(copy.calibrationScaleFactor, DisplayCalibrationEngine.minScaleFactor),
+        Self.clamp(&copy)
+        settings = copy
+    }
+
+    private static func clamp(_ settings: inout RulerSettings) {
+        settings.calibrationScaleFactor = min(
+            max(settings.calibrationScaleFactor, DisplayCalibrationEngine.minScaleFactor),
             DisplayCalibrationEngine.maxScaleFactor
         )
-        settings = copy
+        settings.customPhoneWidthPx = min(
+            max(settings.customPhoneWidthPx, DisplayCalibrationEngine.minCustomWidthPx),
+            DisplayCalibrationEngine.maxCustomWidthPx
+        )
+        settings.customPhoneHeightPx = min(
+            max(settings.customPhoneHeightPx, DisplayCalibrationEngine.minCustomHeightPx),
+            DisplayCalibrationEngine.maxCustomHeightPx
+        )
+        settings.customPhoneDiagonalInches = min(
+            max(settings.customPhoneDiagonalInches, DisplayCalibrationEngine.minCustomDiagonalInches),
+            DisplayCalibrationEngine.maxCustomDiagonalInches
+        )
     }
 
     private func save(_ value: RulerSettings) {

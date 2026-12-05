@@ -107,11 +107,6 @@ struct PanelPosition: Codable, Equatable {
     }
 }
 
-enum CustomSizeUnit: String, Codable, Equatable, CaseIterable {
-    case mm
-    case inches
-}
-
 enum PhonePreset: String, Codable, Equatable, CaseIterable, Identifiable {
     case apple
     case pixel
@@ -147,7 +142,7 @@ enum PhonePreset: String, Codable, Equatable, CaseIterable, Identifiable {
         case .pixel: return 6.80
         case .redmagic: return 6.85
         case .galaxy: return 6.90
-        case .custom: return 6.85
+        case .custom: return 6.86
         }
     }
 
@@ -172,9 +167,9 @@ enum PhonePreset: String, Codable, Equatable, CaseIterable, Identifiable {
     }
 }
 
-struct ParsedPhoneSize: Equatable {
-    let shortSide: Double
-    let longSide: Double
+struct ParsedPixelSize: Equatable {
+    let widthPx: Int
+    let heightPx: Int
 }
 
 struct RulerSettings: Codable, Equatable {
@@ -195,13 +190,73 @@ struct RulerSettings: Codable, Equatable {
     var distancePanelPosition: PanelPosition = .fromCorner(.bottomRight)
     var zoomPanelPosition: PanelPosition = .fromCorner(.bottomLeft)
     var phonePreset: PhonePreset = .apple
-    var customPhoneSizeInput: String = ""
-    var customPhoneWidthMm: Double = 71.71
-    var customPhoneHeightMm: Double = 158.52
-    var customPhoneSizeUnit: CustomSizeUnit = .mm
+    var customPhonePxInput: String = ""
+    var customPhoneDiagonalInput: String = ""
+    var customPhoneWidthPx: Int = 1320
+    var customPhoneHeightPx: Int = 2868
+    var customPhoneDiagonalInches: Double = 6.86
     var customThemeBgArgb: UInt64 = 0xFF000000
     var customThemeAccentArgb: UInt64 = 0xFF00E5FF
     var customThemeTickArgb: UInt64 = 0xFFF4F6FA
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case unitSystem
+        case themeMode
+        case rulerEdge
+        case originMode
+        case calibrationSource
+        case calibrationScaleFactor
+        case hapticsEnabled
+        case showSecondaryUnits
+        case showZoomDetails
+        case showScaleBadge
+        case showZoomControls
+        case showGridLines
+        case showBubbleLevel
+        case holdForDetailsEnabled
+        case distancePanelPosition
+        case zoomPanelPosition
+        case phonePreset
+        case customPhonePxInput
+        case customPhoneDiagonalInput
+        case customPhoneWidthPx
+        case customPhoneHeightPx
+        case customPhoneDiagonalInches
+        case customThemeBgArgb
+        case customThemeAccentArgb
+        case customThemeTickArgb
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        unitSystem = try container.decodeIfPresent(UnitSystem.self, forKey: .unitSystem) ?? .metric
+        themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .dark
+        rulerEdge = try container.decodeIfPresent(RulerEdge.self, forKey: .rulerEdge) ?? .left
+        originMode = try container.decodeIfPresent(OriginMode.self, forKey: .originMode) ?? .topMargin
+        calibrationSource = try container.decodeIfPresent(CalibrationSource.self, forKey: .calibrationSource) ?? .hardwarePpi
+        calibrationScaleFactor = try container.decodeIfPresent(Double.self, forKey: .calibrationScaleFactor) ?? 1.0
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        showSecondaryUnits = try container.decodeIfPresent(Bool.self, forKey: .showSecondaryUnits) ?? false
+        showZoomDetails = try container.decodeIfPresent(Bool.self, forKey: .showZoomDetails) ?? false
+        showScaleBadge = try container.decodeIfPresent(Bool.self, forKey: .showScaleBadge) ?? false
+        showZoomControls = try container.decodeIfPresent(Bool.self, forKey: .showZoomControls) ?? false
+        showGridLines = try container.decodeIfPresent(Bool.self, forKey: .showGridLines) ?? false
+        showBubbleLevel = try container.decodeIfPresent(Bool.self, forKey: .showBubbleLevel) ?? false
+        holdForDetailsEnabled = try container.decodeIfPresent(Bool.self, forKey: .holdForDetailsEnabled) ?? true
+        distancePanelPosition = try container.decodeIfPresent(PanelPosition.self, forKey: .distancePanelPosition) ?? .fromCorner(.bottomRight)
+        zoomPanelPosition = try container.decodeIfPresent(PanelPosition.self, forKey: .zoomPanelPosition) ?? .fromCorner(.bottomLeft)
+        phonePreset = try container.decodeIfPresent(PhonePreset.self, forKey: .phonePreset) ?? .apple
+        customPhonePxInput = try container.decodeIfPresent(String.self, forKey: .customPhonePxInput) ?? ""
+        customPhoneDiagonalInput = try container.decodeIfPresent(String.self, forKey: .customPhoneDiagonalInput) ?? ""
+        customPhoneWidthPx = try container.decodeIfPresent(Int.self, forKey: .customPhoneWidthPx) ?? 1320
+        customPhoneHeightPx = try container.decodeIfPresent(Int.self, forKey: .customPhoneHeightPx) ?? 2868
+        customPhoneDiagonalInches = try container.decodeIfPresent(Double.self, forKey: .customPhoneDiagonalInches) ?? 6.86
+        customThemeBgArgb = try container.decodeIfPresent(UInt64.self, forKey: .customThemeBgArgb) ?? 0xFF000000
+        customThemeAccentArgb = try container.decodeIfPresent(UInt64.self, forKey: .customThemeAccentArgb) ?? 0xFF00E5FF
+        customThemeTickArgb = try container.decodeIfPresent(UInt64.self, forKey: .customThemeTickArgb) ?? 0xFFF4F6FA
+    }
 }
 
 struct DisplayCalibration: Equatable {
