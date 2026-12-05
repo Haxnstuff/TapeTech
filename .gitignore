@@ -1,0 +1,21 @@
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/build/
+android/app/build/
+*.iml
+.idea/
+*.apk
+
+# iOS / Xcode
+ios/TapeTech.xcodeproj/
+ios/build/
+ios/DerivedData/
+*.ipa
+
+# Release & OS artifacts
+release-artifacts/
+.DS_Store
+Thumbs.db
+*.swp

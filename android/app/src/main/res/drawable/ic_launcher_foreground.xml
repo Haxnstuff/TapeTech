@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Precision ruler scale ticks along left side of icon -->
+    <path
+        android:fillColor="#F4F6FA"
+        android:pathData="M24,24h26v2.6h-26z" />
+    <path
+        android:fillColor="#8C96A8"
+        android:pathData="M24,31h14v1.8h-14z" />
+    <path
+        android:fillColor="#C2C9D6"
+        android:pathData="M24,38h20v2.1h-20z" />
+    <path
+        android:fillColor="#8C96A8"
+        android:pathData="M24,45h14v1.8h-14z" />
+    <path
+        android:fillColor="#F4F6FA"
+        android:pathData="M24,52h26v2.6h-26z" />
+    <path
+        android:fillColor="#8C96A8"
+        android:pathData="M24,59h14v1.8h-14z" />
+    <path
+        android:fillColor="#C2C9D6"
+        android:pathData="M24,66h20v2.1h-20z" />
+    <path
+        android:fillColor="#8C96A8"
+        android:pathData="M24,73h14v1.8h-14z" />
+    <path
+        android:fillColor="#F4F6FA"
+        android:pathData="M24,80h26v2.6h-26z" />
+
+    <!-- Crimson laser measurement hairline -->
+    <path
+        android:fillColor="#FF3B4E"
+        android:pathData="M24,58.2h58v2.6h-58z" />
+    <!-- Precision loupe ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,46a13,13 0 1,0 0,26a13,13 0 1,0 0,-26z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FF3B4E" />
+    <path
+        android:fillColor="#F4F6FA"
+        android:pathData="M62,59h12v1.4h-12z" />
+</vector>
