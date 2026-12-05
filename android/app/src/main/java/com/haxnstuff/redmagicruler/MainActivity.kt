@@ -63,9 +63,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val repository = SettingsRepository(applicationContext)
-        val screenMetrics = DisplayCalibrationEngine.readScreenMetrics(this)
 
         setContent {
+            var screenMetrics by remember { mutableStateOf(DisplayCalibrationEngine.readScreenMetrics(this)) }
             var settings by remember { mutableStateOf(repository.load()) }
             var currentScreen by remember { mutableStateOf(AppScreen.RULER) }
 
@@ -219,6 +219,11 @@ class MainActivity : ComponentActivity() {
                                 onUpdateSettings = { updated ->
                                     settings = updated
                                     repository.save(updated)
+                                },
+                                onAutoDetectScreenMetrics = {
+                                    val fresh = DisplayCalibrationEngine.readScreenMetrics(this@MainActivity)
+                                    screenMetrics = fresh
+                                    fresh
                                 },
                                 onBack = { currentScreen = AppScreen.SETTINGS }
                             )

@@ -172,6 +172,20 @@ struct ParsedPixelSize: Equatable {
     let heightPx: Int
 }
 
+enum ScreenDetectionSource: Equatable {
+    case deviceSpec
+    case hardwareDpi
+    case densityFallback
+}
+
+struct DetectedScreenSize: Equatable {
+    let widthPx: Int
+    let heightPx: Int
+    let diagonalInches: Double
+    let source: ScreenDetectionSource
+    let deviceLabel: String?
+}
+
 struct RulerSettings: Codable, Equatable {
     var unitSystem: UnitSystem = .metric
     var themeMode: ThemeMode = .dark

@@ -135,8 +135,78 @@ enum DisplayCalibrationEngine {
         // iPad mini Retina (326 PPI)
         "iPad11,1": 326.0, "iPad11,2": 326.0,
         "iPad14,1": 326.0, "iPad14,2": 326.0,
-        "iPad16,1": 326.0, "iPad16,2": 326.0
+        "iPad16,1": 326.0, "iPad16,2": 326.0,
+        // Modern iPad / iPad Air / iPad Pro (264 PPI)
+        "iPad13,1": 264.0, "iPad13,2": 264.0, "iPad13,4": 264.0, "iPad13,5": 264.0,
+        "iPad13,6": 264.0, "iPad13,7": 264.0, "iPad13,8": 264.0, "iPad13,9": 264.0,
+        "iPad13,10": 264.0, "iPad13,11": 264.0, "iPad13,16": 264.0, "iPad13,17": 264.0,
+        "iPad13,18": 264.0, "iPad13,19": 264.0,
+        "iPad14,3": 264.0, "iPad14,4": 264.0, "iPad14,5": 264.0, "iPad14,6": 264.0,
+        "iPad14,8": 264.0, "iPad14,9": 264.0, "iPad14,10": 264.0, "iPad14,11": 264.0,
+        "iPad15,3": 264.0, "iPad15,4": 264.0, "iPad15,5": 264.0, "iPad15,6": 264.0,
+        "iPad15,7": 264.0, "iPad15,8": 264.0,
+        "iPad16,3": 264.0, "iPad16,4": 264.0, "iPad16,5": 264.0, "iPad16,6": 264.0
     ]
+
+    private static let friendlyDeviceNames: [String: String] = [
+        "iPhone14,4": "iPhone 13 mini",
+        "iPhone14,5": "iPhone 13",
+        "iPhone14,2": "iPhone 13 Pro",
+        "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,6": "iPhone SE (3rd gen)",
+        "iPhone14,7": "iPhone 14",
+        "iPhone14,8": "iPhone 14 Plus",
+        "iPhone15,2": "iPhone 14 Pro",
+        "iPhone15,3": "iPhone 14 Pro Max",
+        "iPhone15,4": "iPhone 15",
+        "iPhone15,5": "iPhone 15 Plus",
+        "iPhone16,1": "iPhone 15 Pro",
+        "iPhone16,2": "iPhone 15 Pro Max",
+        "iPhone17,1": "iPhone 16 Pro",
+        "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone17,3": "iPhone 16",
+        "iPhone17,4": "iPhone 16 Plus",
+        "iPhone17,5": "iPhone 16e",
+        "iPad16,1": "iPad mini (7th gen)",
+        "iPad16,2": "iPad mini (7th gen)",
+        "iPad16,3": "iPad Pro 11-inch (M4)",
+        "iPad16,4": "iPad Pro 11-inch (M4)",
+        "iPad16,5": "iPad Pro 13-inch (M4)",
+        "iPad16,6": "iPad Pro 13-inch (M4)"
+    ]
+
+    static func detectScreenSize(metrics: ScreenMetrics) -> DetectedScreenSize {
+        let widthPx = min(
+            max(min(metrics.nativeWidthPx, metrics.nativeHeightPx), minCustomWidthPx),
+            maxCustomWidthPx
+        )
+        let heightPx = min(
+            max(max(metrics.nativeWidthPx, metrics.nativeHeightPx), minCustomHeightPx),
+            maxCustomHeightPx
+        )
+        let knownPpi = knownHardwarePpi[metrics.machineIdentifier]
+        let ppi = knownPpi ?? hardwarePpi(
+            for: metrics.machineIdentifier,
+            screenScale: metrics.screenScale,
+            isPad: metrics.isPad
+        )
+        let source: ScreenDetectionSource = (knownPpi != nil) ? .deviceSpec : .hardwareDpi
+        let label: String? = (knownPpi != nil)
+            ? (friendlyDeviceNames[metrics.machineIdentifier] ?? metrics.machineIdentifier)
+            : nil
+
+        let rawDiag = hypot(Double(widthPx), Double(heightPx)) / ppi
+        let roundedDiag = (rawDiag * 100.0).rounded() / 100.0
+        let clampedDiag = min(max(roundedDiag, minCustomDiagonalInches), maxCustomDiagonalInches)
+
+        return DetectedScreenSize(
+            widthPx: widthPx,
+            heightPx: heightPx,
+            diagonalInches: clampedDiag,
+            source: source,
+            deviceLabel: label
+        )
+    }
 
     static func ppiFor(widthPx: Int, heightPx: Int, diagonalInches: Double) -> Double {
         return hypot(Double(widthPx), Double(heightPx)) / diagonalInches

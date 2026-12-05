@@ -109,6 +109,20 @@ data class ParsedPixelSize(
     val heightPx: Int
 )
 
+enum class ScreenDetectionSource {
+    DEVICE_SPEC,
+    HARDWARE_DPI,
+    DENSITY_FALLBACK
+}
+
+data class DetectedScreenSize(
+    val widthPx: Int,
+    val heightPx: Int,
+    val diagonalInches: Double,
+    val source: ScreenDetectionSource,
+    val deviceLabel: String? = null
+)
+
 data class RulerSettings(
     val unitSystem: UnitSystem = UnitSystem.METRIC,
     val themeMode: ThemeMode = ThemeMode.DARK,

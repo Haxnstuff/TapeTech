@@ -9,6 +9,7 @@ struct PhoneSettingsScreen: View {
     let onBack: () -> Void
 
     private let usLocale = Locale(identifier: "en_US_POSIX")
+    @State private var lastDetected: DetectedScreenSize? = nil
 
     var body: some View {
         VStack(spacing: 0.0) {
@@ -202,9 +203,23 @@ struct PhoneSettingsScreen: View {
                 diagonalInches: effectiveDiag
             )
             let diagStr = DisplayCalibrationEngine.formatDiagonalInches(effectiveDiag)
+            let prefix: String
+            if let det = lastDetected {
+                switch det.source {
+                case .deviceSpec:
+                    prefix = "Auto-detected (\(det.deviceLabel ?? "Device Spec"))"
+                case .hardwareDpi:
+                    prefix = "Auto-detected (Display DPI)"
+                case .densityFallback:
+                    prefix = "Auto-detected (Estimated — verify with credit card in Settings)"
+                }
+            } else {
+                prefix = "Active"
+            }
             statusText = String(
-                format: "Active: %d × %d px · %@\" · %.0f PPI (%.1f × %.1f mm)",
+                format: "%@: %d × %d px · %@\" · %.0f PPI (%.1f × %.1f mm)",
                 locale: usLocale,
+                prefix,
                 effectiveW,
                 effectiveH,
                 diagStr,
@@ -217,6 +232,42 @@ struct PhoneSettingsScreen: View {
         }
 
         return VStack(alignment: .leading, spacing: 12.0) {
+            Button(action: {
+                let liveMetrics = DisplayCalibrationEngine.readScreenMetrics()
+                let detected = DisplayCalibrationEngine.detectScreenSize(metrics: liveMetrics)
+                RulerHaptics.shared.click(enabled: settings.hapticsEnabled)
+                lastDetected = detected
+                onUpdateSettings { s in
+                    s.phonePreset = .custom
+                    s.customPhonePxInput = "\(detected.widthPx) x \(detected.heightPx)"
+                    s.customPhoneDiagonalInput = DisplayCalibrationEngine.formatDiagonalInches(detected.diagonalInches)
+                    s.customPhoneWidthPx = detected.widthPx
+                    s.customPhoneHeightPx = detected.heightPx
+                    s.customPhoneDiagonalInches = detected.diagonalInches
+                }
+            }) {
+                HStack(spacing: 8.0) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 14.0, weight: .semibold))
+                        .foregroundColor(colors.accent)
+                    Text("Auto Detect Screen Size")
+                        .font(.system(size: 13.0, weight: .semibold))
+                        .foregroundColor(colors.accent)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12.0)
+                .padding(.vertical, 10.0)
+                .background(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .fill(colors.accentSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10.0, style: .continuous)
+                        .strokeBorder(colors.accent, lineWidth: 1.0)
+                )
+            }
+            .buttonStyle(.plain)
+
             VStack(alignment: .leading, spacing: 6.0) {
                 Text("Screen Resolution (px)")
                     .font(.system(size: 13.0, weight: .semibold))
@@ -228,6 +279,7 @@ struct PhoneSettingsScreen: View {
                         text: Binding(
                             get: { settings.customPhonePxInput },
                             set: { newText in
+                                lastDetected = nil
                                 let parsed = DisplayCalibrationEngine.parseCustomPixelSize(newText)
                                 onUpdateSettings { s in
                                     s.customPhonePxInput = newText
@@ -271,6 +323,7 @@ struct PhoneSettingsScreen: View {
                         text: Binding(
                             get: { settings.customPhoneDiagonalInput },
                             set: { newText in
+                                lastDetected = nil
                                 let parsed = DisplayCalibrationEngine.parseCustomDiagonalInches(newText)
                                 onUpdateSettings { s in
                                     s.customPhoneDiagonalInput = newText

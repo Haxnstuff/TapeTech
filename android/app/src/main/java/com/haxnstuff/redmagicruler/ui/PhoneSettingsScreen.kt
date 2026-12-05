@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Icon
@@ -28,6 +29,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +43,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haxnstuff.redmagicruler.calibration.DisplayCalibrationEngine
+import com.haxnstuff.redmagicruler.calibration.ScreenMetrics
+import com.haxnstuff.redmagicruler.model.DetectedScreenSize
 import com.haxnstuff.redmagicruler.model.PhonePreset
 import com.haxnstuff.redmagicruler.model.RulerSettings
+import com.haxnstuff.redmagicruler.model.ScreenDetectionSource
 import com.haxnstuff.redmagicruler.ui.theme.LocalRulerColors
 import java.util.Locale
 
@@ -47,10 +55,13 @@ import java.util.Locale
 fun PhoneSettingsScreen(
     settings: RulerSettings,
     onUpdateSettings: (RulerSettings) -> Unit,
+    onAutoDetectScreenMetrics: () -> ScreenMetrics,
     onBack: () -> Unit
 ) {
     val colors = LocalRulerColors.current
+    val haptics = rememberRulerHaptics()
     val scrollState = rememberScrollState()
+    var lastDetected by remember { mutableStateOf<DetectedScreenSize?>(null) }
 
     Column(
         modifier = Modifier
@@ -221,6 +232,59 @@ fun PhoneSettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = androidx.compose.ui.semantics.Role.Button
+                                ) {
+                                    val detected = DisplayCalibrationEngine.detectScreenSize(
+                                        onAutoDetectScreenMetrics()
+                                    )
+                                    haptics.click(settings.hapticsEnabled)
+                                    lastDetected = detected
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            phonePreset = PhonePreset.CUSTOM,
+                                            customPhoneSizeInput = "${detected.widthPx} x ${detected.heightPx}",
+                                            customPhoneDiagonalInput = DisplayCalibrationEngine.formatDiagonalInches(
+                                                detected.diagonalInches
+                                            ),
+                                            customPhoneWidthPx = detected.widthPx,
+                                            customPhoneHeightPx = detected.heightPx,
+                                            customPhoneDiagonalInches = detected.diagonalInches
+                                        )
+                                    )
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.accentSoft,
+                            tonalElevation = 0.dp,
+                            border = BorderStroke(1.dp, colors.accent)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    text = "Auto Detect Screen Size",
+                                    color = colors.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "Screen Resolution (px)",
@@ -231,6 +295,7 @@ fun PhoneSettingsScreen(
                             OutlinedTextField(
                                 value = settings.customPhoneSizeInput,
                                 onValueChange = { newText ->
+                                    lastDetected = null
                                     val parsed = DisplayCalibrationEngine.parseCustomPixelSize(newText)
                                     if (parsed != null) {
                                         onUpdateSettings(
@@ -281,6 +346,7 @@ fun PhoneSettingsScreen(
                             OutlinedTextField(
                                 value = settings.customPhoneDiagonalInput,
                                 onValueChange = { newText ->
+                                    lastDetected = null
                                     val parsedDiag = DisplayCalibrationEngine.parseCustomDiagonalInches(newText)
                                     if (parsedDiag != null) {
                                         onUpdateSettings(
@@ -362,9 +428,21 @@ fun PhoneSettingsScreen(
                                     effectiveDiag
                                 )
                                 val diagStr = DisplayCalibrationEngine.formatDiagonalInches(effectiveDiag)
+                                val prefix = when (val det = lastDetected) {
+                                    null -> "Active"
+                                    else -> when (det.source) {
+                                        ScreenDetectionSource.DEVICE_SPEC ->
+                                            "Auto-detected (${det.deviceLabel ?: "Device Spec"})"
+                                        ScreenDetectionSource.HARDWARE_DPI ->
+                                            "Auto-detected (Display DPI)"
+                                        ScreenDetectionSource.DENSITY_FALLBACK ->
+                                            "Auto-detected (Estimated — verify with credit card in Settings)"
+                                    }
+                                }
                                 statusText = String.format(
                                     Locale.US,
-                                    "Active: %d × %d px · %s\" · %.0f PPI (%.1f × %.1f mm)",
+                                    "%s: %d × %d px · %s\" · %.0f PPI (%.1f × %.1f mm)",
+                                    prefix,
                                     effectiveW,
                                     effectiveH,
                                     diagStr,
