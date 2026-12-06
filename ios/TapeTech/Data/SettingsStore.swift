@@ -3,6 +3,7 @@ import Foundation
 
 final class SettingsStore: ObservableObject {
     private static let storageKey = "com.haxnstuff.tapetech.settings.v1"
+    private static let migratedZoomDockKey = "com.haxnstuff.tapetech.migratedZoomDockV2"
 
     @Published var settings: RulerSettings {
         didSet {
@@ -19,8 +20,21 @@ final class SettingsStore: ObservableObject {
         if let data = defaults.data(forKey: Self.storageKey),
            var decoded = try? JSONDecoder().decode(RulerSettings.self, from: data) {
             Self.clamp(&decoded)
+            if !defaults.bool(forKey: Self.migratedZoomDockKey) {
+                defaults.set(true, forKey: Self.migratedZoomDockKey)
+                if decoded.distancePanelPosition.snappedCorner == .bottomRight &&
+                    (decoded.zoomPanelPosition.snappedCorner == .bottomLeft ||
+                     decoded.zoomPanelPosition.snappedCorner == .bottomRight) &&
+                    decoded.zoomPanelPosition.dockedSide == nil {
+                    decoded.zoomPanelPosition = .docked(.left, fallbackCorner: .bottomLeft)
+                    if let updated = try? JSONEncoder().encode(decoded) {
+                        defaults.set(updated, forKey: Self.storageKey)
+                    }
+                }
+            }
             self.settings = decoded
         } else {
+            defaults.set(true, forKey: Self.migratedZoomDockKey)
             self.settings = RulerSettings()
         }
     }

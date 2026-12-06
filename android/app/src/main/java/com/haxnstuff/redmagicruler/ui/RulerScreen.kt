@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -104,6 +106,8 @@ import com.haxnstuff.redmagicruler.model.MarkingHaptic
 import com.haxnstuff.redmagicruler.model.MeasureMode
 import com.haxnstuff.redmagicruler.model.OriginMode
 import com.haxnstuff.redmagicruler.model.PanelCorner
+import com.haxnstuff.redmagicruler.model.PanelDockCandidate
+import com.haxnstuff.redmagicruler.model.PanelDockSide
 import com.haxnstuff.redmagicruler.model.PanelPosition
 import com.haxnstuff.redmagicruler.model.RulerEdge
 import com.haxnstuff.redmagicruler.model.RulerMath
@@ -119,6 +123,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -187,11 +192,13 @@ fun RulerScreen(
     var movingPanel by remember { mutableStateOf<DraggablePanel?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var hoveredCorner by remember { mutableStateOf<PanelCorner?>(null) }
+    var hoveredDockCandidate by remember { mutableStateOf<PanelDockCandidate?>(null) }
     var detailHoldProgress by remember { mutableFloatStateOf(0f) }
     var anchorPanel by remember { mutableStateOf(DraggablePanel.DISTANCE) }
     var zoomDragRawPx by remember { mutableFloatStateOf(Float.NaN) }
     val layoutMetrics = remember { PanelLayoutMetrics() }
     val snapThresholdPx = with(density) { 22.dp.toPx() }
+    val panelGapPx = with(density) { 6.dp.toPx() }
 
     val currentSettings by rememberUpdatedState(settings)
     val currentCalibration by rememberUpdatedState(calibration)
@@ -923,8 +930,15 @@ fun RulerScreen(
         // Movable & Holdable Corner Panels Container
         val rulerClearance = if (settings.unitSystem == UnitSystem.METRIC) 58.dp else 68.dp
         val bubbleLevelPad = if (settings.showBubbleLevel) 30.dp else 0.dp
-        val startEdgePad = if (settings.rulerEdge == RulerEdge.RIGHT) 12.dp else rulerClearance + bubbleLevelPad
-        val endEdgePad = if (settings.rulerEdge == RulerEdge.LEFT) 12.dp else rulerClearance + bubbleLevelPad
+        val startEdgePad = when (settings.rulerEdge) {
+            RulerEdge.RIGHT -> 12.dp
+            RulerEdge.LEFT, RulerEdge.BOTH -> rulerClearance + bubbleLevelPad
+        }
+        val endEdgePad = when (settings.rulerEdge) {
+            RulerEdge.LEFT -> 12.dp
+            RulerEdge.RIGHT -> rulerClearance + bubbleLevelPad
+            RulerEdge.BOTH -> rulerClearance
+        }
         val topCornerPad = 74.dp
         val bottomCornerPad = 22.dp
 
@@ -940,7 +954,7 @@ fun RulerScreen(
         ) {
             if (movingPanel != null) {
                 for (corner in PanelCorner.entries) {
-                    val isHighlighted = hoveredCorner == corner
+                    val isHighlighted = hoveredDockCandidate == null && hoveredCorner == corner
                     Box(
                         modifier = Modifier
                             .align(cornerToAlignment(corner))
@@ -958,6 +972,59 @@ fun RulerScreen(
                             )
                     )
                 }
+
+                val activeMoving = movingPanel
+                val canShowDockZones = zoomLevel > 1.05f &&
+                    layoutMetrics.areaW > 0f &&
+                    layoutMetrics.areaH > 0f &&
+                    ((activeMoving == DraggablePanel.ZOOM) ||
+                        (activeMoving == DraggablePanel.DISTANCE &&
+                            settings.zoomPanelPosition.dockedSide == null))
+                if (canShowDockZones && activeMoving != null) {
+                    val movingW = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.zoomW else layoutMetrics.distW
+                    val movingH = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.zoomH else layoutMetrics.distH
+                    val otherX = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.distX else layoutMetrics.zoomX
+                    val otherY = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.distY else layoutMetrics.zoomY
+                    val otherW = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.distW else layoutMetrics.zoomW
+                    val otherH = if (activeMoving == DraggablePanel.ZOOM) layoutMetrics.distH else layoutMetrics.zoomH
+
+                    if (movingW > 0f && movingH > 0f && otherW > 0f && otherH > 0f) {
+                        val dockZones = RulerMath.adjacentPanelDockCandidates(
+                            panelW = movingW,
+                            panelH = movingH,
+                            fixedX = otherX,
+                            fixedY = otherY,
+                            fixedW = otherW,
+                            fixedH = otherH,
+                            areaW = layoutMetrics.areaW,
+                            areaH = layoutMetrics.areaH,
+                            gapPx = panelGapPx
+                        )
+                        val zoneWidthDp = with(density) { movingW.toDp() }
+                        val zoneHeightDp = with(density) { movingH.toDp() }
+                        for (dock in dockZones) {
+                            val isHighlighted = hoveredDockCandidate?.side == dock.side
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(dock.x.roundToInt(), dock.y.roundToInt())
+                                    }
+                                    .size(width = zoneWidthDp, height = zoneHeightDp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isHighlighted) colors.accentSoft else Color.Transparent)
+                                    .border(
+                                        width = if (isHighlighted) 2.dp else 1.dp,
+                                        color = if (isHighlighted) {
+                                            colors.accent
+                                        } else {
+                                            colors.accent.copy(alpha = 0.4f)
+                                        },
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                            )
+                        }
+                    }
+                }
             }
 
             val renderDistancePanel: @Composable () -> Unit = {
@@ -967,40 +1034,59 @@ fun RulerScreen(
                     dragOffset = dragOffset,
                     detailHoldProgress = detailHoldProgress,
                     holdForDetailsEnabled = settings.holdForDetailsEnabled,
+                    canDockToOtherPanel = zoomLevel > 1.05f && settings.zoomPanelPosition.dockedSide == null,
                     layoutMetrics = layoutMetrics,
+                    gapPx = panelGapPx,
                     snapThresholdPx = snapThresholdPx,
                     onStartMove = { id ->
                         movingPanel = id
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
-                    onUpdateDrag = { clampedDelta, targetCorner ->
+                    onUpdateDrag = { clampedDelta, targetCorner, targetDock ->
                         dragOffset = clampedDelta
                         hoveredCorner = targetCorner
+                        hoveredDockCandidate = targetDock
                     },
                     onDetailHoldProgress = { progress ->
                         detailHoldProgress = progress
                     },
                     onOpenDetailedView = currentOnOpenDetailedView,
                     onCommitPosition = { newPosition ->
-                        anchorPanel = if (currentZoom > 1.05f) {
-                            DraggablePanel.ZOOM
+                        val zoomIsDockedToDistance = currentSettings.zoomPanelPosition.dockedSide != null
+                        val updatedSettings = if (zoomIsDockedToDistance) {
+                            anchorPanel = DraggablePanel.DISTANCE
+                            currentSettings.copy(
+                                distancePanelPosition = newPosition.copy(dockedSide = null)
+                            )
+                        } else if (newPosition.dockedSide != null) {
+                            anchorPanel = DraggablePanel.ZOOM
+                            currentSettings.copy(
+                                distancePanelPosition = newPosition,
+                                zoomPanelPosition = currentSettings.zoomPanelPosition.copy(dockedSide = null)
+                            )
                         } else {
-                            DraggablePanel.DISTANCE
-                        }
-                        currentOnUpdateSettings(
+                            anchorPanel = if (currentZoom > 1.05f) {
+                                DraggablePanel.ZOOM
+                            } else {
+                                DraggablePanel.DISTANCE
+                            }
                             currentSettings.copy(distancePanelPosition = newPosition)
-                        )
+                        }
+                        currentOnUpdateSettings(updatedSettings)
                         movingPanel = null
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
                     onCancelMove = {
                         movingPanel = null
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
                     onTapHaptic = {},
@@ -1136,17 +1222,21 @@ fun RulerScreen(
                     dragOffset = dragOffset,
                     detailHoldProgress = detailHoldProgress,
                     holdForDetailsEnabled = settings.holdForDetailsEnabled,
+                    canDockToOtherPanel = true,
                     layoutMetrics = layoutMetrics,
+                    gapPx = panelGapPx,
                     snapThresholdPx = snapThresholdPx,
                     onStartMove = { id ->
                         movingPanel = id
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
-                    onUpdateDrag = { clampedDelta, targetCorner ->
+                    onUpdateDrag = { clampedDelta, targetCorner, targetDock ->
                         dragOffset = clampedDelta
                         hoveredCorner = targetCorner
+                        hoveredDockCandidate = targetDock
                     },
                     onDetailHoldProgress = { progress ->
                         detailHoldProgress = progress
@@ -1154,18 +1244,30 @@ fun RulerScreen(
                     onOpenDetailedView = currentOnOpenDetailedView,
                     onCommitPosition = { newPosition ->
                         anchorPanel = DraggablePanel.DISTANCE
+                        val nextDistPos = if (newPosition.dockedSide != null &&
+                            currentSettings.distancePanelPosition.dockedSide != null
+                        ) {
+                            currentSettings.distancePanelPosition.copy(dockedSide = null)
+                        } else {
+                            currentSettings.distancePanelPosition
+                        }
                         currentOnUpdateSettings(
-                            currentSettings.copy(zoomPanelPosition = newPosition)
+                            currentSettings.copy(
+                                distancePanelPosition = nextDistPos,
+                                zoomPanelPosition = newPosition
+                            )
                         )
                         movingPanel = null
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
                     onCancelMove = {
                         movingPanel = null
                         dragOffset = Offset.Zero
                         hoveredCorner = null
+                        hoveredDockCandidate = null
                         detailHoldProgress = 0f
                     },
                     onTapHaptic = {},
@@ -1254,15 +1356,15 @@ fun RulerScreen(
 
                 val areaW = constraints.maxWidth.toFloat()
                 val areaH = constraints.maxHeight.toFloat()
-                val gapPx = with(density) { 6.dp.toPx() }
+                val gapPx = panelGapPx
 
                 val distW = distPlaceable.width.toFloat()
                 val distH = distPlaceable.height.toFloat()
 
                 val zoomPlaceable = measurables.getOrNull(1)?.let { zoomMeasurable ->
-                    val maxSideBySideZoomPx = (areaW - distW - gapPx)
-                        .coerceAtLeast(with(density) { 108.dp.toPx() })
-                        .roundToInt()
+                    val minZoomPx = with(density) { 84.dp.toPx() }
+                    val maxSideBySideZoomPx = floor((areaW - distW - gapPx).coerceAtLeast(minZoomPx))
+                        .toInt()
                         .coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
                     zoomMeasurable.measure(
                         Constraints(
@@ -1294,7 +1396,35 @@ fun RulerScreen(
                         areaW = areaW,
                         areaH = areaH
                     )
-                    if (anchorPanel == DraggablePanel.DISTANCE) {
+                    if (settings.zoomPanelPosition.dockedSide != null) {
+                        finalDistPos = rawDistX to rawDistY
+                        finalZoomPos = RulerMath.resolveDockedPanelPosition(
+                            pos = settings.zoomPanelPosition,
+                            panelW = zoomW,
+                            panelH = zoomH,
+                            fixedX = finalDistPos.first,
+                            fixedY = finalDistPos.second,
+                            fixedW = distW,
+                            fixedH = distH,
+                            areaW = areaW,
+                            areaH = areaH,
+                            gapPx = gapPx
+                        )
+                    } else if (settings.distancePanelPosition.dockedSide != null) {
+                        finalZoomPos = rawZoomX to rawZoomY
+                        finalDistPos = RulerMath.resolveDockedPanelPosition(
+                            pos = settings.distancePanelPosition,
+                            panelW = distW,
+                            panelH = distH,
+                            fixedX = finalZoomPos.first,
+                            fixedY = finalZoomPos.second,
+                            fixedW = zoomW,
+                            fixedH = zoomH,
+                            areaW = areaW,
+                            areaH = areaH,
+                            gapPx = gapPx
+                        )
+                    } else if (anchorPanel == DraggablePanel.DISTANCE) {
                         finalDistPos = rawDistX to rawDistY
                         finalZoomPos = RulerMath.resolveNonOverlappingPosition(
                             desiredX = rawZoomX,
@@ -1377,10 +1507,12 @@ private fun MovableHoldPanelContainer(
     dragOffset: Offset,
     detailHoldProgress: Float,
     holdForDetailsEnabled: Boolean,
+    canDockToOtherPanel: Boolean,
     layoutMetrics: PanelLayoutMetrics,
+    gapPx: Float,
     snapThresholdPx: Float,
     onStartMove: (DraggablePanel) -> Unit,
-    onUpdateDrag: (Offset, PanelCorner?) -> Unit,
+    onUpdateDrag: (Offset, PanelCorner?, PanelDockCandidate?) -> Unit,
     onDetailHoldProgress: (Float) -> Unit,
     onOpenDetailedView: () -> Unit,
     onCommitPosition: (PanelPosition) -> Unit,
@@ -1397,6 +1529,8 @@ private fun MovableHoldPanelContainer(
     )
 
     val currentHoldForDetailsEnabled by rememberUpdatedState(holdForDetailsEnabled)
+    val currentCanDockToOtherPanel by rememberUpdatedState(canDockToOtherPanel)
+    val currentGapPx by rememberUpdatedState(gapPx)
     val currentSnapThresholdPx by rememberUpdatedState(snapThresholdPx)
     val currentOnStartMove by rememberUpdatedState(onStartMove)
     val currentOnUpdateDrag by rememberUpdatedState(onUpdateDrag)
@@ -1512,23 +1646,74 @@ private fun MovableHoldPanelContainer(
                                     val targetY = (restY + rawDelta.y).coerceIn(0f, maxY)
                                     val clampedDelta = Offset(targetX - restX, targetY - restY)
 
-                                    val snapCorner = RulerMath.detectCornerSnap(
-                                        x = targetX,
-                                        y = targetY,
-                                        maxX = maxX,
-                                        maxY = maxY,
-                                        snapThresholdPx = currentSnapThresholdPx
-                                    )
-                                    pendingPosition = if (snapCorner != null) {
-                                        PanelPosition.fromCorner(snapCorner)
+                                    val otherX = if (panelId == DraggablePanel.DISTANCE) {
+                                        layoutMetrics.zoomX
                                     } else {
-                                        PanelPosition(
+                                        layoutMetrics.distX
+                                    }
+                                    val otherY = if (panelId == DraggablePanel.DISTANCE) {
+                                        layoutMetrics.zoomY
+                                    } else {
+                                        layoutMetrics.distY
+                                    }
+                                    val otherW = if (panelId == DraggablePanel.DISTANCE) {
+                                        layoutMetrics.zoomW
+                                    } else {
+                                        layoutMetrics.distW
+                                    }
+                                    val otherH = if (panelId == DraggablePanel.DISTANCE) {
+                                        layoutMetrics.zoomH
+                                    } else {
+                                        layoutMetrics.distH
+                                    }
+
+                                    val snapDock = if (currentCanDockToOtherPanel && otherW > 0f && otherH > 0f) {
+                                        RulerMath.detectAdjacentPanelDock(
+                                            x = targetX,
+                                            y = targetY,
+                                            panelW = panelW,
+                                            panelH = panelH,
+                                            fixedX = otherX,
+                                            fixedY = otherY,
+                                            fixedW = otherW,
+                                            fixedH = otherH,
+                                            areaW = layoutMetrics.areaW,
+                                            areaH = layoutMetrics.areaH,
+                                            gapPx = currentGapPx,
+                                            snapThresholdPx = currentSnapThresholdPx
+                                        )
+                                    } else {
+                                        null
+                                    }
+
+                                    val snapCorner = if (snapDock == null) {
+                                        RulerMath.detectCornerSnap(
+                                            x = targetX,
+                                            y = targetY,
+                                            maxX = maxX,
+                                            maxY = maxY,
+                                            snapThresholdPx = currentSnapThresholdPx
+                                        )
+                                    } else {
+                                        null
+                                    }
+
+                                    pendingPosition = when {
+                                        snapDock != null -> PanelPosition.docked(
+                                            side = snapDock.side,
+                                            fallbackCorner = null,
+                                            xFraction = if (maxX > 0f) (snapDock.x / maxX).coerceIn(0f, 1f) else 1f,
+                                            yFraction = if (maxY > 0f) (snapDock.y / maxY).coerceIn(0f, 1f) else 1f
+                                        )
+                                        snapCorner != null -> PanelPosition.fromCorner(snapCorner)
+                                        else -> PanelPosition(
                                             snappedCorner = null,
                                             xFraction = if (maxX > 0f) (targetX / maxX).coerceIn(0f, 1f) else 1f,
-                                            yFraction = if (maxY > 0f) (targetY / maxY).coerceIn(0f, 1f) else 1f
+                                            yFraction = if (maxY > 0f) (targetY / maxY).coerceIn(0f, 1f) else 1f,
+                                            dockedSide = null
                                         )
                                     }
-                                    currentOnUpdateDrag(clampedDelta, snapCorner)
+                                    currentOnUpdateDrag(clampedDelta, snapCorner, snapDock)
                                 }
                             }
                         } finally {

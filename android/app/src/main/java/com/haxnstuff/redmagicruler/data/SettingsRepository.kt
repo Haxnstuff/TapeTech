@@ -6,6 +6,7 @@ import com.haxnstuff.redmagicruler.calibration.DisplayCalibrationEngine
 import com.haxnstuff.redmagicruler.model.CalibrationSource
 import com.haxnstuff.redmagicruler.model.OriginMode
 import com.haxnstuff.redmagicruler.model.PanelCorner
+import com.haxnstuff.redmagicruler.model.PanelDockSide
 import com.haxnstuff.redmagicruler.model.PanelPosition
 import com.haxnstuff.redmagicruler.model.PhonePreset
 import com.haxnstuff.redmagicruler.model.RulerEdge
@@ -41,26 +42,40 @@ class SettingsRepository(context: Context) {
             cornerKey = KEY_DISTANCE_PANEL_CORNER,
             xKey = KEY_DISTANCE_PANEL_X_FRAC,
             yKey = KEY_DISTANCE_PANEL_Y_FRAC,
-            defaultCorner = PanelCorner.BOTTOM_RIGHT
+            dockKey = KEY_DISTANCE_PANEL_DOCK,
+            defaultPosition = PanelPosition.fromCorner(PanelCorner.BOTTOM_RIGHT)
         )
         var zoomPanelPosition = loadPanelPosition(
             cornerKey = KEY_ZOOM_PANEL_CORNER,
             xKey = KEY_ZOOM_PANEL_X_FRAC,
             yKey = KEY_ZOOM_PANEL_Y_FRAC,
-            defaultCorner = PanelCorner.BOTTOM_LEFT
+            dockKey = KEY_ZOOM_PANEL_DOCK,
+            defaultPosition = PanelPosition.docked(
+                side = PanelDockSide.LEFT,
+                fallbackCorner = PanelCorner.BOTTOM_LEFT
+            )
         )
-        if (!prefs.getBoolean(KEY_MIGRATED_ZOOM_SIDE_BY_SIDE, false)) {
-            val migrationEditor = prefs.edit().putBoolean(KEY_MIGRATED_ZOOM_SIDE_BY_SIDE, true)
+        if (!prefs.getBoolean(KEY_MIGRATED_ZOOM_SIDE_BY_SIDE, false) ||
+            !prefs.getBoolean(KEY_MIGRATED_ZOOM_DOCK_V2, false)
+        ) {
+            val migrationEditor = prefs.edit()
+                .putBoolean(KEY_MIGRATED_ZOOM_SIDE_BY_SIDE, true)
+                .putBoolean(KEY_MIGRATED_ZOOM_DOCK_V2, true)
             if (distancePanelPosition.snappedCorner == PanelCorner.BOTTOM_RIGHT &&
-                zoomPanelPosition.snappedCorner == PanelCorner.BOTTOM_RIGHT
+                (zoomPanelPosition.snappedCorner == PanelCorner.BOTTOM_RIGHT ||
+                    zoomPanelPosition.snappedCorner == PanelCorner.BOTTOM_LEFT)
             ) {
-                zoomPanelPosition = PanelPosition.fromCorner(PanelCorner.BOTTOM_LEFT)
+                zoomPanelPosition = PanelPosition.docked(
+                    side = PanelDockSide.LEFT,
+                    fallbackCorner = PanelCorner.BOTTOM_LEFT
+                )
                 savePanelPosition(
                     migrationEditor,
                     zoomPanelPosition,
                     KEY_ZOOM_PANEL_CORNER,
                     KEY_ZOOM_PANEL_X_FRAC,
-                    KEY_ZOOM_PANEL_Y_FRAC
+                    KEY_ZOOM_PANEL_Y_FRAC,
+                    KEY_ZOOM_PANEL_DOCK
                 )
             }
             migrationEditor.apply()
@@ -148,19 +163,22 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_SHOW_BUBBLE_LEVEL, settings.showBubbleLevel)
             .putBoolean(KEY_HOLD_FOR_DETAILS_ENABLED, settings.holdForDetailsEnabled)
             .putBoolean(KEY_MIGRATED_ZOOM_SIDE_BY_SIDE, true)
+            .putBoolean(KEY_MIGRATED_ZOOM_DOCK_V2, true)
         savePanelPosition(
             editor,
             settings.distancePanelPosition,
             KEY_DISTANCE_PANEL_CORNER,
             KEY_DISTANCE_PANEL_X_FRAC,
-            KEY_DISTANCE_PANEL_Y_FRAC
+            KEY_DISTANCE_PANEL_Y_FRAC,
+            KEY_DISTANCE_PANEL_DOCK
         )
         savePanelPosition(
             editor,
             settings.zoomPanelPosition,
             KEY_ZOOM_PANEL_CORNER,
             KEY_ZOOM_PANEL_X_FRAC,
-            KEY_ZOOM_PANEL_Y_FRAC
+            KEY_ZOOM_PANEL_Y_FRAC,
+            KEY_ZOOM_PANEL_DOCK
         )
         editor
             .putString(KEY_PHONE_PRESET, settings.phonePreset.name)
@@ -197,16 +215,29 @@ class SettingsRepository(context: Context) {
         cornerKey: String,
         xKey: String,
         yKey: String,
-        defaultCorner: PanelCorner
+        dockKey: String,
+        defaultPosition: PanelPosition
     ): PanelPosition {
         val rawCorner = prefs.getString(cornerKey, null)
-        if (rawCorner == CORNER_NONE) {
-            val xFrac = prefs.getFloat(xKey, 1f).coerceIn(0f, 1f)
-            val yFrac = prefs.getFloat(yKey, 1f).coerceIn(0f, 1f)
-            return PanelPosition(snappedCorner = null, xFraction = xFrac, yFraction = yFrac)
+        val rawDock = prefs.getString(dockKey, null)
+        val dockSide = when {
+            rawDock == null && rawCorner == null -> defaultPosition.dockedSide
+            rawDock == null || rawDock == DOCK_NONE -> null
+            else -> runCatching { PanelDockSide.valueOf(rawDock) }.getOrNull()
         }
-        val corner = enumOrDefault(rawCorner, defaultCorner)
-        return PanelPosition.fromCorner(corner)
+        if (rawCorner == CORNER_NONE) {
+            val xFrac = prefs.getFloat(xKey, defaultPosition.xFraction).coerceIn(0f, 1f)
+            val yFrac = prefs.getFloat(yKey, defaultPosition.yFraction).coerceIn(0f, 1f)
+            return PanelPosition(
+                snappedCorner = null,
+                xFraction = xFrac,
+                yFraction = yFrac,
+                dockedSide = dockSide
+            )
+        }
+        val fallbackCorner = defaultPosition.snappedCorner ?: PanelCorner.BOTTOM_RIGHT
+        val corner = enumOrDefault(rawCorner, fallbackCorner)
+        return PanelPosition.fromCorner(corner).copy(dockedSide = dockSide)
     }
 
     private fun savePanelPosition(
@@ -214,12 +245,14 @@ class SettingsRepository(context: Context) {
         pos: PanelPosition,
         cornerKey: String,
         xKey: String,
-        yKey: String
+        yKey: String,
+        dockKey: String
     ) {
         editor
             .putString(cornerKey, pos.snappedCorner?.name ?: CORNER_NONE)
             .putFloat(xKey, pos.xFraction.coerceIn(0f, 1f))
             .putFloat(yKey, pos.yFraction.coerceIn(0f, 1f))
+            .putString(dockKey, pos.dockedSide?.name ?: DOCK_NONE)
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, fallback: T): T {
@@ -246,11 +279,15 @@ class SettingsRepository(context: Context) {
         private const val KEY_DISTANCE_PANEL_CORNER = "distance_panel_corner"
         private const val KEY_DISTANCE_PANEL_X_FRAC = "distance_panel_x_frac"
         private const val KEY_DISTANCE_PANEL_Y_FRAC = "distance_panel_y_frac"
+        private const val KEY_DISTANCE_PANEL_DOCK = "distance_panel_dock"
         private const val KEY_ZOOM_PANEL_CORNER = "zoom_panel_corner"
         private const val KEY_ZOOM_PANEL_X_FRAC = "zoom_panel_x_frac"
         private const val KEY_ZOOM_PANEL_Y_FRAC = "zoom_panel_y_frac"
+        private const val KEY_ZOOM_PANEL_DOCK = "zoom_panel_dock"
         private const val KEY_MIGRATED_ZOOM_SIDE_BY_SIDE = "migrated_zoom_side_by_side"
+        private const val KEY_MIGRATED_ZOOM_DOCK_V2 = "migrated_zoom_dock_v2"
         private const val CORNER_NONE = "NONE"
+        private const val DOCK_NONE = "NONE"
         private const val KEY_PHONE_PRESET = "phone_preset"
         private const val KEY_CUSTOM_PHONE_PX_INPUT = "custom_phone_px_input"
         private const val KEY_CUSTOM_PHONE_DIAGONAL_INPUT = "custom_phone_diagonal_input"

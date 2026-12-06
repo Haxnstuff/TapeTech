@@ -78,32 +78,75 @@ enum PanelCorner: String, Codable, Equatable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum PanelDockSide: String, Codable, Equatable {
+    case left
+    case right
+}
+
+struct PanelDockCandidate: Equatable {
+    let side: PanelDockSide
+    let x: CGFloat
+    let y: CGFloat
+}
+
 struct PanelPosition: Codable, Equatable {
     var snappedCorner: PanelCorner?
     var xFraction: Double
     var yFraction: Double
+    var dockedSide: PanelDockSide?
 
     init(
         snappedCorner: PanelCorner? = .bottomRight,
         xFraction: Double = 1.0,
-        yFraction: Double = 1.0
+        yFraction: Double = 1.0,
+        dockedSide: PanelDockSide? = nil
     ) {
         self.snappedCorner = snappedCorner
         self.xFraction = xFraction
         self.yFraction = yFraction
+        self.dockedSide = dockedSide
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case snappedCorner
+        case xFraction
+        case yFraction
+        case dockedSide
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        snappedCorner = try container.decodeIfPresent(PanelCorner.self, forKey: .snappedCorner)
+        xFraction = try container.decodeIfPresent(Double.self, forKey: .xFraction) ?? 1.0
+        yFraction = try container.decodeIfPresent(Double.self, forKey: .yFraction) ?? 1.0
+        dockedSide = try container.decodeIfPresent(PanelDockSide.self, forKey: .dockedSide)
     }
 
     static func fromCorner(_ corner: PanelCorner) -> PanelPosition {
         switch corner {
         case .topLeft:
-            return PanelPosition(snappedCorner: corner, xFraction: 0.0, yFraction: 0.0)
+            return PanelPosition(snappedCorner: corner, xFraction: 0.0, yFraction: 0.0, dockedSide: nil)
         case .topRight:
-            return PanelPosition(snappedCorner: corner, xFraction: 1.0, yFraction: 0.0)
+            return PanelPosition(snappedCorner: corner, xFraction: 1.0, yFraction: 0.0, dockedSide: nil)
         case .bottomLeft:
-            return PanelPosition(snappedCorner: corner, xFraction: 0.0, yFraction: 1.0)
+            return PanelPosition(snappedCorner: corner, xFraction: 0.0, yFraction: 1.0, dockedSide: nil)
         case .bottomRight:
-            return PanelPosition(snappedCorner: corner, xFraction: 1.0, yFraction: 1.0)
+            return PanelPosition(snappedCorner: corner, xFraction: 1.0, yFraction: 1.0, dockedSide: nil)
         }
+    }
+
+    static func docked(
+        _ side: PanelDockSide,
+        fallbackCorner: PanelCorner? = nil,
+        xFraction: Double? = nil,
+        yFraction: Double = 1.0
+    ) -> PanelPosition {
+        PanelPosition(
+            snappedCorner: fallbackCorner,
+            xFraction: xFraction ?? (side == .left ? 0.0 : 1.0),
+            yFraction: yFraction,
+            dockedSide: side
+        )
     }
 }
 
@@ -202,7 +245,7 @@ struct RulerSettings: Codable, Equatable {
     var showBubbleLevel: Bool = false
     var holdForDetailsEnabled: Bool = true
     var distancePanelPosition: PanelPosition = .fromCorner(.bottomRight)
-    var zoomPanelPosition: PanelPosition = .fromCorner(.bottomLeft)
+    var zoomPanelPosition: PanelPosition = .docked(.left, fallbackCorner: .bottomLeft)
     var phonePreset: PhonePreset = .apple
     var customPhonePxInput: String = ""
     var customPhoneDiagonalInput: String = ""
@@ -260,7 +303,7 @@ struct RulerSettings: Codable, Equatable {
         showBubbleLevel = try container.decodeIfPresent(Bool.self, forKey: .showBubbleLevel) ?? false
         holdForDetailsEnabled = try container.decodeIfPresent(Bool.self, forKey: .holdForDetailsEnabled) ?? true
         distancePanelPosition = try container.decodeIfPresent(PanelPosition.self, forKey: .distancePanelPosition) ?? .fromCorner(.bottomRight)
-        zoomPanelPosition = try container.decodeIfPresent(PanelPosition.self, forKey: .zoomPanelPosition) ?? .fromCorner(.bottomLeft)
+        zoomPanelPosition = try container.decodeIfPresent(PanelPosition.self, forKey: .zoomPanelPosition) ?? .docked(.left, fallbackCorner: .bottomLeft)
         phonePreset = try container.decodeIfPresent(PhonePreset.self, forKey: .phonePreset) ?? .apple
         customPhonePxInput = try container.decodeIfPresent(String.self, forKey: .customPhonePxInput) ?? ""
         customPhoneDiagonalInput = try container.decodeIfPresent(String.self, forKey: .customPhoneDiagonalInput) ?? ""

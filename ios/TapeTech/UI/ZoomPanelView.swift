@@ -8,6 +8,7 @@ struct ZoomPanelView: View {
     let colors: RulerColors
     let rotationDegrees: Double
     let preferredWidth: CGFloat
+    let loupeHeight: CGFloat
     let isSecondaryLine: Bool
     let isMoving: Bool
     let detailHoldProgress: Double
@@ -19,8 +20,6 @@ struct ZoomPanelView: View {
 
     @State private var isFineDragging: Bool = false
     @State private var prevDragTranslationY: CGFloat = 0.0
-
-    private let loupeHeight: CGFloat = 112.0
 
     private var accentColor: Color {
         isSecondaryLine ? colors.caliperSecondary : colors.accent

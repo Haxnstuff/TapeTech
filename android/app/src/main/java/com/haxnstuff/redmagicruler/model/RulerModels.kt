@@ -75,18 +75,42 @@ enum class PanelCorner {
     BOTTOM_RIGHT
 }
 
+enum class PanelDockSide {
+    LEFT,
+    RIGHT
+}
+
+data class PanelDockCandidate(
+    val side: PanelDockSide,
+    val x: Float,
+    val y: Float
+)
+
 data class PanelPosition(
     val snappedCorner: PanelCorner? = PanelCorner.BOTTOM_RIGHT,
     val xFraction: Float = 1f,
-    val yFraction: Float = 1f
+    val yFraction: Float = 1f,
+    val dockedSide: PanelDockSide? = null
 ) {
     companion object {
         fun fromCorner(corner: PanelCorner): PanelPosition = when (corner) {
-            PanelCorner.TOP_LEFT -> PanelPosition(corner, 0f, 0f)
-            PanelCorner.TOP_RIGHT -> PanelPosition(corner, 1f, 0f)
-            PanelCorner.BOTTOM_LEFT -> PanelPosition(corner, 0f, 1f)
-            PanelCorner.BOTTOM_RIGHT -> PanelPosition(corner, 1f, 1f)
+            PanelCorner.TOP_LEFT -> PanelPosition(corner, 0f, 0f, null)
+            PanelCorner.TOP_RIGHT -> PanelPosition(corner, 1f, 0f, null)
+            PanelCorner.BOTTOM_LEFT -> PanelPosition(corner, 0f, 1f, null)
+            PanelCorner.BOTTOM_RIGHT -> PanelPosition(corner, 1f, 1f, null)
         }
+
+        fun docked(
+            side: PanelDockSide,
+            fallbackCorner: PanelCorner? = null,
+            xFraction: Float = if (side == PanelDockSide.LEFT) 0f else 1f,
+            yFraction: Float = 1f
+        ): PanelPosition = PanelPosition(
+            snappedCorner = fallbackCorner,
+            xFraction = xFraction,
+            yFraction = yFraction,
+            dockedSide = side
+        )
     }
 }
 
@@ -139,7 +163,10 @@ data class RulerSettings(
     val showBubbleLevel: Boolean = false,
     val holdForDetailsEnabled: Boolean = true,
     val distancePanelPosition: PanelPosition = PanelPosition.fromCorner(PanelCorner.BOTTOM_RIGHT),
-    val zoomPanelPosition: PanelPosition = PanelPosition.fromCorner(PanelCorner.BOTTOM_LEFT),
+    val zoomPanelPosition: PanelPosition = PanelPosition.docked(
+        side = PanelDockSide.LEFT,
+        fallbackCorner = PanelCorner.BOTTOM_LEFT
+    ),
     val phonePreset: PhonePreset = PhonePreset.REDMAGIC,
     val customPhoneSizeInput: String = "",
     val customPhoneDiagonalInput: String = "",

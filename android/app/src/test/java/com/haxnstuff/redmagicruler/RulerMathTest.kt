@@ -6,6 +6,7 @@ import com.haxnstuff.redmagicruler.model.CalibrationSource
 import com.haxnstuff.redmagicruler.model.MarkingHaptic
 import com.haxnstuff.redmagicruler.model.OriginMode
 import com.haxnstuff.redmagicruler.model.PanelCorner
+import com.haxnstuff.redmagicruler.model.PanelDockSide
 import com.haxnstuff.redmagicruler.model.PanelPosition
 import com.haxnstuff.redmagicruler.model.PhonePreset
 import com.haxnstuff.redmagicruler.model.RulerMath
@@ -1082,5 +1083,163 @@ class RulerMathTest {
             canvasH, pxPerMm, OriginMode.TOP_MARGIN
         )
         assertEquals(MarkingHaptic.FULL, RulerMath.detectFullOrHalfMarkingCrossing(before1In, exact1In, UnitSystem.IMPERIAL))
+    }
+
+    @Test
+    fun zoomPanelLocksBesideDistancePanelAcrossCornersFreeSpotsAndTilts() {
+        val defaults = RulerSettings()
+        assertEquals(PanelCorner.BOTTOM_RIGHT, defaults.distancePanelPosition.snappedCorner)
+        assertEquals(PanelCorner.BOTTOM_LEFT, defaults.zoomPanelPosition.snappedCorner)
+        assertEquals(PanelDockSide.LEFT, defaults.zoomPanelPosition.dockedSide)
+
+        val areaW = 335f
+        val areaH = 740f
+        val gap = 6f
+        val snapThreshold = 22f
+        val distW = 140f
+        val distH = 88f
+        val zoomW = 132f
+        val zoomH = 144f
+
+        // 1. Distance at BOTTOM_RIGHT: dragging Zoom right next to Distance locks LEFT beside Distance
+        val (distX, distY) = RulerMath.resolvePanelPositionPx(
+            PanelPosition.fromCorner(PanelCorner.BOTTOM_RIGHT),
+            distW, distH, areaW, areaH
+        )
+        val expectedLeftX = distX - gap - zoomW // 195 - 6 - 132 = 57
+        val expectedBottomY = areaH - zoomH // 596
+
+        val directDock = RulerMath.detectAdjacentPanelDock(
+            x = expectedLeftX + 12f,
+            y = expectedBottomY - 10f,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = distX,
+            fixedY = distY,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gap,
+            snapThresholdPx = snapThreshold
+        )
+        assertNotNull(directDock)
+        assertEquals(PanelDockSide.LEFT, directDock!!.side)
+        assertEquals(expectedLeftX, directDock.x, 0.01f)
+        assertEquals(expectedBottomY, directDock.y, 0.01f)
+
+        // 2. Dragging Zoom onto Distance's corner (BOTTOM_RIGHT) also locks LEFT beside Distance
+        val overlapDock = RulerMath.detectAdjacentPanelDock(
+            x = areaW - zoomW,
+            y = expectedBottomY,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = distX,
+            fixedY = distY,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gap,
+            snapThresholdPx = snapThreshold
+        )
+        assertNotNull(overlapDock)
+        assertEquals(PanelDockSide.LEFT, overlapDock!!.side)
+        assertEquals(expectedLeftX, overlapDock.x, 0.01f)
+
+        // 3. Dragging Zoom well ABOVE Distance does NOT falsely dock beside it
+        val aboveNoDock = RulerMath.detectAdjacentPanelDock(
+            x = areaW - zoomW,
+            y = distY - gap - zoomH - 20f,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = distX,
+            fixedY = distY,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gap,
+            snapThresholdPx = snapThreshold
+        )
+        assertNull(aboveNoDock)
+
+        // 4. Dragging Zoom to far BOTTOM_LEFT corner on wide screen remains distinct from dock slot
+        val farLeftNoDock = RulerMath.detectAdjacentPanelDock(
+            x = 0f,
+            y = expectedBottomY,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = distX,
+            fixedY = distY,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = 360f,
+            areaH = areaH,
+            gapPx = gap,
+            snapThresholdPx = snapThreshold
+        )
+        assertNull(farLeftNoDock)
+
+        // 5. Resolving a LEFT-docked Zoom stays flush beside Distance even when rotating sideways
+        val (sDistW, sDistH) = RulerMath.rotatedBoundsSize(distW, distH, -90f)
+        val (sZoomW, sZoomH) = RulerMath.rotatedBoundsSize(176f, zoomH, -90f)
+        val (sDistX, sDistY) = RulerMath.resolvePanelPositionPx(
+            PanelPosition.fromCorner(PanelCorner.BOTTOM_RIGHT),
+            sDistW, sDistH, areaW, areaH
+        )
+        val (sZoomX, sZoomY) = RulerMath.resolveDockedPanelPosition(
+            pos = defaults.zoomPanelPosition,
+            panelW = sZoomW,
+            panelH = sZoomH,
+            fixedX = sDistX,
+            fixedY = sDistY,
+            fixedW = sDistW,
+            fixedH = sDistH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gap
+        )
+        assertEquals(sDistX - gap - sZoomW, sZoomX, 0.01f)
+        assertEquals(areaH - sZoomH, sZoomY, 0.01f)
+
+        // 6. If Distance moves to BOTTOM_LEFT, a LEFT-docked Zoom auto-flips to RIGHT beside Distance
+        val (blDistX, blDistY) = RulerMath.resolvePanelPositionPx(
+            PanelPosition.fromCorner(PanelCorner.BOTTOM_LEFT),
+            distW, distH, areaW, areaH
+        )
+        val (flippedZoomX, flippedZoomY) = RulerMath.resolveDockedPanelPosition(
+            pos = defaults.zoomPanelPosition,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = blDistX,
+            fixedY = blDistY,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gap
+        )
+        assertEquals(blDistX + distW + gap, flippedZoomX, 0.01f)
+        assertEquals(areaH - zoomH, flippedZoomY, 0.01f)
+
+        // 7. Sub-pixel rounding (-0.4px) and tall/short bottom alignment still stay side-by-side
+        val tightAreaW = distW + zoomW + gap - 0.4f
+        val tightDistX = tightAreaW - distW
+        val (tightZoomX, tightZoomY) = RulerMath.resolveNonOverlappingPosition(
+            desiredX = 0f,
+            desiredY = areaH - zoomH - 22f,
+            panelW = zoomW,
+            panelH = zoomH,
+            fixedX = tightDistX,
+            fixedY = areaH - distH,
+            fixedW = distW,
+            fixedH = distH,
+            areaW = tightAreaW,
+            areaH = areaH,
+            gapPx = gap
+        )
+        assertEquals(0f, tightZoomX, 0.01f)
+        assertEquals(areaH - zoomH - 22f, tightZoomY, 0.01f)
     }
 }

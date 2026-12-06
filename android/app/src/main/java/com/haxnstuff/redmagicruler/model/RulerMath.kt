@@ -617,6 +617,136 @@ object RulerMath {
             ?.first
     }
 
+    fun adjacentPanelDockCandidates(
+        panelW: Float,
+        panelH: Float,
+        fixedX: Float,
+        fixedY: Float,
+        fixedW: Float,
+        fixedH: Float,
+        areaW: Float,
+        areaH: Float,
+        gapPx: Float
+    ): List<PanelDockCandidate> {
+        val maxX = (areaW - panelW).coerceAtLeast(0f)
+        val maxY = (areaH - panelH).coerceAtLeast(0f)
+        val eps = 0.5f
+
+        val anchorInBottomHalf = (fixedY + fixedH / 2f) >= areaH / 2f
+        val dockY = if (anchorInBottomHalf) {
+            (fixedY + fixedH - panelH).coerceIn(0f, maxY)
+        } else {
+            fixedY.coerceIn(0f, maxY)
+        }
+
+        val candidates = ArrayList<PanelDockCandidate>(2)
+        val leftX = fixedX - gapPx - panelW
+        if (leftX >= -eps) {
+            candidates.add(PanelDockCandidate(PanelDockSide.LEFT, leftX.coerceIn(0f, maxX), dockY))
+        }
+        val rightX = fixedX + fixedW + gapPx
+        if (rightX <= maxX + eps) {
+            candidates.add(PanelDockCandidate(PanelDockSide.RIGHT, rightX.coerceIn(0f, maxX), dockY))
+        }
+        return candidates
+    }
+
+    fun detectAdjacentPanelDock(
+        x: Float,
+        y: Float,
+        panelW: Float,
+        panelH: Float,
+        fixedX: Float,
+        fixedY: Float,
+        fixedW: Float,
+        fixedH: Float,
+        areaW: Float,
+        areaH: Float,
+        gapPx: Float,
+        snapThresholdPx: Float
+    ): PanelDockCandidate? {
+        val candidates = adjacentPanelDockCandidates(
+            panelW = panelW,
+            panelH = panelH,
+            fixedX = fixedX,
+            fixedY = fixedY,
+            fixedW = fixedW,
+            fixedH = fixedH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gapPx
+        )
+        if (candidates.isEmpty()) return null
+
+        val dockThresholdX = snapThresholdPx * 1.35f
+        val dockThresholdY = snapThresholdPx * 1.5f
+        val directMatch = candidates
+            .filter { cand ->
+                abs(x - cand.x) <= dockThresholdX && abs(y - cand.y) <= dockThresholdY
+            }
+            .minByOrNull { cand -> hypot(x - cand.x, y - cand.y) }
+        if (directMatch != null) return directMatch
+
+        val eps = 0.5f
+        val overlapsHorizontally = x < fixedX + fixedW + gapPx - eps &&
+            x + panelW + gapPx - eps > fixedX
+        val verticalOverlap = minOf(y + panelH, fixedY + fixedH) - maxOf(y, fixedY)
+        val minPanelH = minOf(panelH, fixedH).coerceAtLeast(1f)
+        val nearDockBand = candidates.any { abs(y - it.y) <= dockThresholdY }
+        if (overlapsHorizontally && (verticalOverlap >= minPanelH * 0.4f || nearDockBand)) {
+            return candidates.minByOrNull { cand -> hypot(x - cand.x, y - cand.y) }
+        }
+
+        return null
+    }
+
+    fun resolveDockedPanelPosition(
+        pos: PanelPosition,
+        panelW: Float,
+        panelH: Float,
+        fixedX: Float,
+        fixedY: Float,
+        fixedW: Float,
+        fixedH: Float,
+        areaW: Float,
+        areaH: Float,
+        gapPx: Float
+    ): Pair<Float, Float> {
+        val preferredSide = pos.dockedSide
+        if (preferredSide != null) {
+            val candidates = adjacentPanelDockCandidates(
+                panelW = panelW,
+                panelH = panelH,
+                fixedX = fixedX,
+                fixedY = fixedY,
+                fixedW = fixedW,
+                fixedH = fixedH,
+                areaW = areaW,
+                areaH = areaH,
+                gapPx = gapPx
+            )
+            val exact = candidates.firstOrNull { it.side == preferredSide }
+            if (exact != null) return exact.x to exact.y
+            val opposite = candidates.firstOrNull()
+            if (opposite != null) return opposite.x to opposite.y
+        }
+
+        val (rawX, rawY) = resolvePanelPositionPx(pos, panelW, panelH, areaW, areaH)
+        return resolveNonOverlappingPosition(
+            desiredX = rawX,
+            desiredY = rawY,
+            panelW = panelW,
+            panelH = panelH,
+            fixedX = fixedX,
+            fixedY = fixedY,
+            fixedW = fixedW,
+            fixedH = fixedH,
+            areaW = areaW,
+            areaH = areaH,
+            gapPx = gapPx
+        )
+    }
+
     fun resolveNonOverlappingPosition(
         desiredX: Float,
         desiredY: Float,
@@ -635,26 +765,34 @@ object RulerMath {
         val cx = desiredX.coerceIn(0f, maxX)
         val cy = desiredY.coerceIn(0f, maxY)
 
-        val overlaps = cx < fixedX + fixedW + gapPx &&
-            cx + panelW + gapPx > fixedX &&
-            cy < fixedY + fixedH + gapPx &&
-            cy + panelH + gapPx > fixedY
+        val eps = 0.5f
+        val overlaps = cx < fixedX + fixedW + gapPx - eps &&
+            cx + panelW + gapPx - eps > fixedX &&
+            cy < fixedY + fixedH + gapPx - eps &&
+            cy + panelH + gapPx - eps > fixedY
 
         if (!overlaps) return cx to cy
 
         val horizontalCandidates = ArrayList<Pair<Float, Float>>(2)
         val leftX = fixedX - gapPx - panelW
-        if (leftX >= 0f) horizontalCandidates.add(leftX to cy)
+        if (leftX >= -eps) horizontalCandidates.add(leftX.coerceIn(0f, maxX) to cy)
         val rightX = fixedX + fixedW + gapPx
-        if (rightX <= maxX) horizontalCandidates.add(rightX to cy)
+        if (rightX <= maxX + eps) horizontalCandidates.add(rightX.coerceIn(0f, maxX) to cy)
 
         val verticalCandidates = ArrayList<Pair<Float, Float>>(2)
         val aboveY = fixedY - gapPx - panelH
-        if (aboveY >= 0f) verticalCandidates.add(cx to aboveY)
+        if (aboveY >= -eps) verticalCandidates.add(cx to aboveY.coerceIn(0f, maxY))
         val belowY = fixedY + fixedH + gapPx
-        if (belowY <= maxY) verticalCandidates.add(cx to belowY)
+        if (belowY <= maxY + eps) verticalCandidates.add(cx to belowY.coerceIn(0f, maxY))
 
-        if (horizontalCandidates.isNotEmpty() && abs(cy - fixedY) <= maxOf(panelH, fixedH) * 0.5f) {
+        val verticalOverlap = minOf(cy + panelH, fixedY + fixedH) - maxOf(cy, fixedY)
+        val minPanelH = minOf(panelH, fixedH).coerceAtLeast(1f)
+        val topAligned = abs(cy - fixedY) <= maxOf(panelH, fixedH) * 0.5f
+        val bottomAligned = abs((cy + panelH) - (fixedY + fixedH)) <= maxOf(panelH, fixedH) * 0.5f
+
+        if (horizontalCandidates.isNotEmpty() &&
+            (verticalOverlap >= minPanelH * 0.35f || topAligned || bottomAligned)
+        ) {
             return horizontalCandidates.minBy { (candX, candY) -> hypot(candX - cx, candY - cy) }
         }
 

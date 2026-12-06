@@ -635,6 +635,145 @@ enum RulerMath {
         return bestCorner
     }
 
+    static func adjacentPanelDockCandidates(
+        panelW: CGFloat,
+        panelH: CGFloat,
+        fixedX: CGFloat,
+        fixedY: CGFloat,
+        fixedW: CGFloat,
+        fixedH: CGFloat,
+        areaW: CGFloat,
+        areaH: CGFloat,
+        gapPt: CGFloat
+    ) -> [PanelDockCandidate] {
+        let maxX = max(areaW - panelW, 0.0)
+        let maxY = max(areaH - panelH, 0.0)
+        let eps: CGFloat = 0.5
+
+        let anchorInBottomHalf = (fixedY + fixedH / 2.0) >= areaH / 2.0
+        let dockY: CGFloat = anchorInBottomHalf
+            ? min(max(fixedY + fixedH - panelH, 0.0), maxY)
+            : min(max(fixedY, 0.0), maxY)
+
+        var candidates: [PanelDockCandidate] = []
+        let leftX = fixedX - gapPt - panelW
+        if leftX >= -eps {
+            candidates.append(PanelDockCandidate(side: .left, x: min(max(leftX, 0.0), maxX), y: dockY))
+        }
+        let rightX = fixedX + fixedW + gapPt
+        if rightX <= maxX + eps {
+            candidates.append(PanelDockCandidate(side: .right, x: min(max(rightX, 0.0), maxX), y: dockY))
+        }
+        return candidates
+    }
+
+    static func detectAdjacentPanelDock(
+        x: CGFloat,
+        y: CGFloat,
+        panelW: CGFloat,
+        panelH: CGFloat,
+        fixedX: CGFloat,
+        fixedY: CGFloat,
+        fixedW: CGFloat,
+        fixedH: CGFloat,
+        areaW: CGFloat,
+        areaH: CGFloat,
+        gapPt: CGFloat,
+        snapThresholdPt: CGFloat
+    ) -> PanelDockCandidate? {
+        let candidates = adjacentPanelDockCandidates(
+            panelW: panelW,
+            panelH: panelH,
+            fixedX: fixedX,
+            fixedY: fixedY,
+            fixedW: fixedW,
+            fixedH: fixedH,
+            areaW: areaW,
+            areaH: areaH,
+            gapPt: gapPt
+        )
+        guard !candidates.isEmpty else { return nil }
+
+        let dockThresholdX = snapThresholdPt * 1.35
+        let dockThresholdY = snapThresholdPt * 1.5
+        let directMatches = candidates.filter {
+            abs(x - $0.x) <= dockThresholdX && abs(y - $0.y) <= dockThresholdY
+        }
+        if let bestDirect = directMatches.min(by: {
+            hypot(x - $0.x, y - $0.y) < hypot(x - $1.x, y - $1.y)
+        }) {
+            return bestDirect
+        }
+
+        let eps: CGFloat = 0.5
+        let overlapsHorizontally = x < fixedX + fixedW + gapPt - eps &&
+            x + panelW + gapPt - eps > fixedX
+        let verticalOverlap = min(y + panelH, fixedY + fixedH) - max(y, fixedY)
+        let minPanelH = max(min(panelH, fixedH), 1.0)
+        let nearDockBand = candidates.contains { abs(y - $0.y) <= dockThresholdY }
+        if overlapsHorizontally && (verticalOverlap >= minPanelH * 0.4 || nearDockBand) {
+            return candidates.min(by: {
+                hypot(x - $0.x, y - $0.y) < hypot(x - $1.x, y - $1.y)
+            })
+        }
+
+        return nil
+    }
+
+    static func resolveDockedPanelPosition(
+        pos: PanelPosition,
+        panelW: CGFloat,
+        panelH: CGFloat,
+        fixedX: CGFloat,
+        fixedY: CGFloat,
+        fixedW: CGFloat,
+        fixedH: CGFloat,
+        areaW: CGFloat,
+        areaH: CGFloat,
+        gapPt: CGFloat
+    ) -> CGPoint {
+        if let preferredSide = pos.dockedSide {
+            let candidates = adjacentPanelDockCandidates(
+                panelW: panelW,
+                panelH: panelH,
+                fixedX: fixedX,
+                fixedY: fixedY,
+                fixedW: fixedW,
+                fixedH: fixedH,
+                areaW: areaW,
+                areaH: areaH,
+                gapPt: gapPt
+            )
+            if let exact = candidates.first(where: { $0.side == preferredSide }) {
+                return CGPoint(x: exact.x, y: exact.y)
+            }
+            if let opposite = candidates.first {
+                return CGPoint(x: opposite.x, y: opposite.y)
+            }
+        }
+
+        let raw = resolvePanelPosition(
+            pos: pos,
+            panelW: panelW,
+            panelH: panelH,
+            areaW: areaW,
+            areaH: areaH
+        )
+        return resolveNonOverlappingPosition(
+            desiredX: raw.x,
+            desiredY: raw.y,
+            panelW: panelW,
+            panelH: panelH,
+            fixedX: fixedX,
+            fixedY: fixedY,
+            fixedW: fixedW,
+            fixedH: fixedH,
+            areaW: areaW,
+            areaH: areaH,
+            gapPt: gapPt
+        )
+    }
+
     static func resolveNonOverlappingPosition(
         desiredX: CGFloat,
         desiredY: CGFloat,
@@ -653,10 +792,11 @@ enum RulerMath {
         let cx = min(max(desiredX, 0.0), maxX)
         let cy = min(max(desiredY, 0.0), maxY)
 
-        let overlaps = cx < fixedX + fixedW + gapPt &&
-            cx + panelW + gapPt > fixedX &&
-            cy < fixedY + fixedH + gapPt &&
-            cy + panelH + gapPt > fixedY
+        let eps: CGFloat = 0.5
+        let overlaps = cx < fixedX + fixedW + gapPt - eps &&
+            cx + panelW + gapPt - eps > fixedX &&
+            cy < fixedY + fixedH + gapPt - eps &&
+            cy + panelH + gapPt - eps > fixedY
 
         if !overlaps {
             return CGPoint(x: cx, y: cy)
@@ -664,25 +804,31 @@ enum RulerMath {
 
         var horizontalCandidates: [CGPoint] = []
         let leftX = fixedX - gapPt - panelW
-        if leftX >= 0.0 {
-            horizontalCandidates.append(CGPoint(x: leftX, y: cy))
+        if leftX >= -eps {
+            horizontalCandidates.append(CGPoint(x: min(max(leftX, 0.0), maxX), y: cy))
         }
         let rightX = fixedX + fixedW + gapPt
-        if rightX <= maxX {
-            horizontalCandidates.append(CGPoint(x: rightX, y: cy))
+        if rightX <= maxX + eps {
+            horizontalCandidates.append(CGPoint(x: min(max(rightX, 0.0), maxX), y: cy))
         }
 
         var verticalCandidates: [CGPoint] = []
         let aboveY = fixedY - gapPt - panelH
-        if aboveY >= 0.0 {
-            verticalCandidates.append(CGPoint(x: cx, y: aboveY))
+        if aboveY >= -eps {
+            verticalCandidates.append(CGPoint(x: cx, y: min(max(aboveY, 0.0), maxY)))
         }
         let belowY = fixedY + fixedH + gapPt
-        if belowY <= maxY {
-            verticalCandidates.append(CGPoint(x: cx, y: belowY))
+        if belowY <= maxY + eps {
+            verticalCandidates.append(CGPoint(x: cx, y: min(max(belowY, 0.0), maxY)))
         }
 
-        if !horizontalCandidates.isEmpty && abs(cy - fixedY) <= max(panelH, fixedH) * 0.5 {
+        let verticalOverlap = min(cy + panelH, fixedY + fixedH) - max(cy, fixedY)
+        let minPanelH = max(min(panelH, fixedH), 1.0)
+        let topAligned = abs(cy - fixedY) <= max(panelH, fixedH) * 0.5
+        let bottomAligned = abs((cy + panelH) - (fixedY + fixedH)) <= max(panelH, fixedH) * 0.5
+
+        if !horizontalCandidates.isEmpty &&
+            (verticalOverlap >= minPanelH * 0.35 || topAligned || bottomAligned) {
             return horizontalCandidates.min {
                 hypot($0.x - cx, $0.y - cy) < hypot($1.x - cx, $1.y - cy)
             } ?? CGPoint(x: cx, y: cy)

@@ -75,6 +75,7 @@ struct RulerScreen: View {
     @State private var movingPanel: DraggablePanel? = nil
     @State private var dragOffset: CGSize = .zero
     @State private var hoveredCorner: PanelCorner? = nil
+    @State private var hoveredDockCandidate: PanelDockCandidate? = nil
     @State private var detailHoldProgress: Double = 0.0
     @State private var anchorPanel: DraggablePanel = .distance
     @State private var zoomDragRawPt: CGFloat? = nil
@@ -171,7 +172,9 @@ struct RulerScreen: View {
                 let rulerClearance: CGFloat = (settings.unitSystem == .metric) ? 58.0 : 68.0
                 let bubbleLevelPad: CGFloat = settings.showBubbleLevel ? 30.0 : 0.0
                 let startEdgePad: CGFloat = (settings.rulerEdge == .right) ? 12.0 : (rulerClearance + bubbleLevelPad)
-                let endEdgePad: CGFloat = (settings.rulerEdge == .left) ? 12.0 : (rulerClearance + bubbleLevelPad)
+                let endEdgePad: CGFloat = (settings.rulerEdge == .left)
+                    ? 12.0
+                    : (settings.rulerEdge == .right ? (rulerClearance + bubbleLevelPad) : rulerClearance)
                 let topCornerPad: CGFloat = topBarTop + 50.0
                 let bottomCornerPad: CGFloat = max(safeBottom + 10.0, 22.0)
 
@@ -424,8 +427,13 @@ struct RulerScreen: View {
             let showZoom = zoomLevel > 1.05
 
             let rawZoomTargetWidth: CGFloat = motionManager.isSideways ? 176.0 : 132.0
-            let maxSideBySideZoomWidth = max(108.0, areaSize.width - distMeasuredSize.width - gapPt)
-            let clampedZoomWidth = min(rawZoomTargetWidth, max(108.0, min(areaSize.width, maxSideBySideZoomWidth)))
+            let availableSideBySideW = max(84.0, floor(areaSize.width - distMeasuredSize.width - gapPt))
+            let clampedZoomWidth: CGFloat = motionManager.isSideways
+                ? min(rawZoomTargetWidth, max(108.0, areaSize.height))
+                : min(rawZoomTargetWidth, min(areaSize.width, availableSideBySideW))
+            let clampedLoupeHeight: CGFloat = motionManager.isSideways
+                ? min(112.0, max(56.0, availableSideBySideW - 32.0))
+                : 112.0
 
             let snapshot = computePanelSnapshot(
                 areaSize: areaSize,
@@ -439,7 +447,7 @@ struct RulerScreen: View {
                 // Corner drop-zone highlights when moving a panel
                 if movingPanel != nil {
                     ForEach(PanelCorner.allCases) { corner in
-                        let isHighlighted = hoveredCorner == corner
+                        let isHighlighted = hoveredDockCandidate == nil && hoveredCorner == corner
                         let zoneW: CGFloat = 88.0
                         let zoneH: CGFloat = 52.0
                         let cornerOrigin = RulerMath.resolvePanelPosition(
@@ -462,6 +470,42 @@ struct RulerScreen: View {
                             .position(x: cornerOrigin.x + zoneW / 2.0, y: cornerOrigin.y + zoneH / 2.0)
                             .allowsHitTesting(false)
                     }
+
+                    if showZoom, let activeMoving = movingPanel,
+                       activeMoving == .zoom || settings.zoomPanelPosition.dockedSide == nil {
+                        let movingSize = (activeMoving == .zoom) ? snapshot.zoomSize : snapshot.distSize
+                        let otherPos = (activeMoving == .zoom) ? snapshot.distPos : snapshot.zoomPos
+                        let otherSize = (activeMoving == .zoom) ? snapshot.distSize : snapshot.zoomSize
+                        let dockZones = RulerMath.adjacentPanelDockCandidates(
+                            panelW: movingSize.width,
+                            panelH: movingSize.height,
+                            fixedX: otherPos.x,
+                            fixedY: otherPos.y,
+                            fixedW: otherSize.width,
+                            fixedH: otherSize.height,
+                            areaW: areaSize.width,
+                            areaH: areaSize.height,
+                            gapPt: gapPt
+                        )
+                        ForEach(Array(dockZones.enumerated()), id: \.offset) { _, dock in
+                            let isHighlighted = hoveredDockCandidate?.side == dock.side
+                            RoundedRectangle(cornerRadius: 14.0, style: .continuous)
+                                .fill(isHighlighted ? colors.accentSoft : Color.clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14.0, style: .continuous)
+                                        .strokeBorder(
+                                            isHighlighted ? colors.accent : colors.accent.opacity(0.4),
+                                            lineWidth: isHighlighted ? 2.0 : 1.0
+                                        )
+                                )
+                                .frame(width: movingSize.width, height: movingSize.height)
+                                .position(
+                                    x: dock.x + movingSize.width / 2.0,
+                                    y: dock.y + movingSize.height / 2.0
+                                )
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
 
                 // Distance Panel
@@ -470,19 +514,25 @@ struct RulerScreen: View {
                     isMoving: movingPanel == .distance,
                     dragOffset: movingPanel == .distance ? dragOffset : .zero,
                     holdForDetailsEnabled: settings.holdForDetailsEnabled,
+                    canDockToOtherPanel: showZoom && settings.zoomPanelPosition.dockedSide == nil,
                     restOrigin: snapshot.distPos,
                     panelSize: snapshot.distSize,
+                    otherOrigin: snapshot.zoomPos,
+                    otherSize: snapshot.zoomSize,
                     areaSize: areaSize,
+                    gapPt: gapPt,
                     snapThresholdPt: snapThresholdPt,
                     onStartMove: {
                         movingPanel = .distance
                         dragOffset = .zero
                         hoveredCorner = nil
+                        hoveredDockCandidate = nil
                         detailHoldProgress = 0.0
                     },
-                    onUpdateDrag: { clampedDelta, targetCorner in
+                    onUpdateDrag: { clampedDelta, targetCorner, targetDock in
                         dragOffset = clampedDelta
                         hoveredCorner = targetCorner
+                        hoveredDockCandidate = targetDock
                     },
                     onDetailHoldProgress: { progress in
                         detailHoldProgress = progress
@@ -491,16 +541,32 @@ struct RulerScreen: View {
                         movingPanel = nil
                         dragOffset = .zero
                         hoveredCorner = nil
+                        hoveredDockCandidate = nil
                         detailHoldProgress = 0.0
                         onOpenDetailedView()
                     },
                     onCommitPosition: { newPosition in
                         lastHoldEndUptime = ProcessInfo.processInfo.systemUptime
-                        anchorPanel = (zoomLevel > 1.05) ? .zoom : .distance
-                        onUpdateSettings { $0.distancePanelPosition = newPosition }
+                        let zoomDockedToDistance = settings.zoomPanelPosition.dockedSide != nil
+                        if zoomDockedToDistance {
+                            anchorPanel = .distance
+                            var cleanPos = newPosition
+                            cleanPos.dockedSide = nil
+                            onUpdateSettings { $0.distancePanelPosition = cleanPos }
+                        } else if newPosition.dockedSide != nil {
+                            anchorPanel = .zoom
+                            onUpdateSettings {
+                                $0.distancePanelPosition = newPosition
+                                $0.zoomPanelPosition.dockedSide = nil
+                            }
+                        } else {
+                            anchorPanel = (zoomLevel > 1.05) ? .zoom : .distance
+                            onUpdateSettings { $0.distancePanelPosition = newPosition }
+                        }
                         movingPanel = nil
                         dragOffset = .zero
                         hoveredCorner = nil
+                        hoveredDockCandidate = nil
                         detailHoldProgress = 0.0
                     },
                     onCancelMove: {
@@ -508,6 +574,7 @@ struct RulerScreen: View {
                         movingPanel = nil
                         dragOffset = .zero
                         hoveredCorner = nil
+                        hoveredDockCandidate = nil
                         detailHoldProgress = 0.0
                     }
                 ) {
@@ -538,19 +605,25 @@ struct RulerScreen: View {
                         isMoving: movingPanel == .zoom,
                         dragOffset: movingPanel == .zoom ? dragOffset : .zero,
                         holdForDetailsEnabled: settings.holdForDetailsEnabled,
+                        canDockToOtherPanel: true,
                         restOrigin: snapshot.zoomPos,
                         panelSize: snapshot.zoomSize,
+                        otherOrigin: snapshot.distPos,
+                        otherSize: snapshot.distSize,
                         areaSize: areaSize,
+                        gapPt: gapPt,
                         snapThresholdPt: snapThresholdPt,
                         onStartMove: {
                             movingPanel = .zoom
                             dragOffset = .zero
                             hoveredCorner = nil
+                            hoveredDockCandidate = nil
                             detailHoldProgress = 0.0
                         },
-                        onUpdateDrag: { clampedDelta, targetCorner in
+                        onUpdateDrag: { clampedDelta, targetCorner, targetDock in
                             dragOffset = clampedDelta
                             hoveredCorner = targetCorner
+                            hoveredDockCandidate = targetDock
                         },
                         onDetailHoldProgress: { progress in
                             detailHoldProgress = progress
@@ -559,16 +632,23 @@ struct RulerScreen: View {
                             movingPanel = nil
                             dragOffset = .zero
                             hoveredCorner = nil
+                            hoveredDockCandidate = nil
                             detailHoldProgress = 0.0
                             onOpenDetailedView()
                         },
                         onCommitPosition: { newPosition in
                             lastHoldEndUptime = ProcessInfo.processInfo.systemUptime
                             anchorPanel = .distance
-                            onUpdateSettings { $0.zoomPanelPosition = newPosition }
+                            onUpdateSettings {
+                                if newPosition.dockedSide != nil && $0.distancePanelPosition.dockedSide != nil {
+                                    $0.distancePanelPosition.dockedSide = nil
+                                }
+                                $0.zoomPanelPosition = newPosition
+                            }
                             movingPanel = nil
                             dragOffset = .zero
                             hoveredCorner = nil
+                            hoveredDockCandidate = nil
                             detailHoldProgress = 0.0
                         },
                         onCancelMove: {
@@ -576,6 +656,7 @@ struct RulerScreen: View {
                             movingPanel = nil
                             dragOffset = .zero
                             hoveredCorner = nil
+                            hoveredDockCandidate = nil
                             detailHoldProgress = 0.0
                         }
                     ) {
@@ -587,6 +668,7 @@ struct RulerScreen: View {
                             colors: colors,
                             rotationDegrees: animatedPanelRotation,
                             preferredWidth: clampedZoomWidth,
+                            loupeHeight: clampedLoupeHeight,
                             isSecondaryLine: measureMode == .twoPoint && activeLineIndex == 2,
                             isMoving: movingPanel == .zoom,
                             detailHoldProgress: movingPanel == .zoom ? detailHoldProgress : 0.0,
@@ -669,7 +751,35 @@ struct RulerScreen: View {
 
         let finalDist: CGPoint
         let finalZoom: CGPoint
-        if anchorPanel == .distance {
+        if settings.zoomPanelPosition.dockedSide != nil {
+            finalDist = rawDist
+            finalZoom = RulerMath.resolveDockedPanelPosition(
+                pos: settings.zoomPanelPosition,
+                panelW: zoomSize.width,
+                panelH: zoomSize.height,
+                fixedX: finalDist.x,
+                fixedY: finalDist.y,
+                fixedW: distSize.width,
+                fixedH: distSize.height,
+                areaW: areaSize.width,
+                areaH: areaSize.height,
+                gapPt: gapPt
+            )
+        } else if settings.distancePanelPosition.dockedSide != nil {
+            finalZoom = rawZoom
+            finalDist = RulerMath.resolveDockedPanelPosition(
+                pos: settings.distancePanelPosition,
+                panelW: distSize.width,
+                panelH: distSize.height,
+                fixedX: finalZoom.x,
+                fixedY: finalZoom.y,
+                fixedW: zoomSize.width,
+                fixedH: zoomSize.height,
+                areaW: areaSize.width,
+                areaH: areaSize.height,
+                gapPt: gapPt
+            )
+        } else if anchorPanel == .distance {
             finalDist = rawDist
             finalZoom = RulerMath.resolveNonOverlappingPosition(
                 desiredX: rawZoom.x,
@@ -882,13 +992,17 @@ private struct MovableHoldPanelWrapper<Content: View>: View {
     let isMoving: Bool
     let dragOffset: CGSize
     let holdForDetailsEnabled: Bool
+    let canDockToOtherPanel: Bool
     let restOrigin: CGPoint
     let panelSize: CGSize
+    let otherOrigin: CGPoint
+    let otherSize: CGSize
     let areaSize: CGSize
+    let gapPt: CGFloat
     let snapThresholdPt: CGFloat
 
     let onStartMove: () -> Void
-    let onUpdateDrag: (CGSize, PanelCorner?) -> Void
+    let onUpdateDrag: (CGSize, PanelCorner?, PanelDockCandidate?) -> Void
     let onDetailHoldProgress: (Double) -> Void
     let onOpenDetailedView: () -> Void
     let onCommitPosition: (PanelPosition) -> Void
@@ -953,23 +1067,51 @@ private struct MovableHoldPanelWrapper<Content: View>: View {
                                 height: targetY - restOrigin.y
                             )
 
-                            let snapCorner = RulerMath.detectCornerSnap(
-                                x: targetX,
-                                y: targetY,
-                                maxX: maxX,
-                                maxY: maxY,
-                                snapThresholdPt: snapThresholdPt
-                            )
-                            if let corner = snapCorner {
+                            let snapDock: PanelDockCandidate? = (canDockToOtherPanel && otherSize.width > 0.0 && otherSize.height > 0.0)
+                                ? RulerMath.detectAdjacentPanelDock(
+                                    x: targetX,
+                                    y: targetY,
+                                    panelW: panelSize.width,
+                                    panelH: panelSize.height,
+                                    fixedX: otherOrigin.x,
+                                    fixedY: otherOrigin.y,
+                                    fixedW: otherSize.width,
+                                    fixedH: otherSize.height,
+                                    areaW: areaSize.width,
+                                    areaH: areaSize.height,
+                                    gapPt: gapPt,
+                                    snapThresholdPt: snapThresholdPt
+                                )
+                                : nil
+
+                            let snapCorner: PanelCorner? = (snapDock == nil)
+                                ? RulerMath.detectCornerSnap(
+                                    x: targetX,
+                                    y: targetY,
+                                    maxX: maxX,
+                                    maxY: maxY,
+                                    snapThresholdPt: snapThresholdPt
+                                )
+                                : nil
+
+                            if let dock = snapDock {
+                                pendingPosition = .docked(
+                                    dock.side,
+                                    fallbackCorner: nil,
+                                    xFraction: maxX > 0.0 ? Double(min(max(dock.x / maxX, 0.0), 1.0)) : 1.0,
+                                    yFraction: maxY > 0.0 ? Double(min(max(dock.y / maxY, 0.0), 1.0)) : 1.0
+                                )
+                            } else if let corner = snapCorner {
                                 pendingPosition = .fromCorner(corner)
                             } else {
                                 pendingPosition = PanelPosition(
                                     snappedCorner: nil,
                                     xFraction: maxX > 0.0 ? Double(min(max(targetX / maxX, 0.0), 1.0)) : 1.0,
-                                    yFraction: maxY > 0.0 ? Double(min(max(targetY / maxY, 0.0), 1.0)) : 1.0
+                                    yFraction: maxY > 0.0 ? Double(min(max(targetY / maxY, 0.0), 1.0)) : 1.0,
+                                    dockedSide: nil
                                 )
                             }
-                            onUpdateDrag(clampedDelta, snapCorner)
+                            onUpdateDrag(clampedDelta, snapCorner, snapDock)
                         }
                     }
                     .onEnded { _ in
